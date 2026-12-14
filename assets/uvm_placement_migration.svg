@@ -1,0 +1,176 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 720" width="1000" height="720" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif">
+  <defs>
+    <marker id="arrowGreen" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#8cd600"/>
+    </marker>
+    <marker id="arrowBlue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#58a6ff"/>
+    </marker>
+    <marker id="arrowOrange" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#f0883e"/>
+    </marker>
+  </defs>
+
+  <!-- Outer Card -->
+  <rect x="0" y="0" width="1000" height="720" rx="12" fill="#0d1117" stroke="#30363d" stroke-width="1.5"/>
+
+  <!-- Main Header -->
+  <text x="500" y="32" text-anchor="middle" fill="#f0f6fc" font-size="18" font-weight="700">CUDA UVM Placement, Access-Counter Page Migration &amp; Critical Path</text>
+  <text x="500" y="51" text-anchor="middle" fill="#8b949e" font-size="12">RTX 4060 Laptop (8,188 MiB GDDR6 @ 256 GB/s) ↔ PCIe 4.0 x8 (13.4 GB/s) ↔ Host DDR5 RAM (14 GiB)</text>
+
+  <!-- ====================================================================== -->
+  <!-- PANEL 1: HOST vs DEVICE MEMORY PLACEMENT                               -->
+  <!-- ====================================================================== -->
+  <rect x="24" y="66" width="952" height="174" rx="8" fill="#161b22" stroke="#30363d" stroke-width="1"/>
+  <text x="40" y="88" fill="#e6edf3" font-size="13.5" font-weight="700">1. Memory Placement: Host DDR5 RAM vs Device GDDR6 VRAM</text>
+
+  <!-- Device VRAM Bar -->
+  <text x="40" y="112" fill="#a3f018" font-size="12" font-weight="600">Device VRAM — 8,188 MiB (PreferredLocation = GPU, 256 GB/s)</text>
+  <!-- Total width = 920 px representing 8188 MiB -->
+  <!-- Dense 1302 MiB = 146 px -->
+  <rect x="40" y="120" width="146" height="40" rx="4" fill="#238636" stroke="#3fb950"/>
+  <text x="113" y="137" text-anchor="middle" fill="#ffffff" font-size="11" font-weight="700">Dense + Attn</text>
+  <text x="113" y="152" text-anchor="middle" fill="#d2ffd6" font-size="10">1.30 GiB (All 24 lyrs)</text>
+
+  <!-- 12 Looped Middle Layers 5002 MiB = 510 px -->
+  <rect x="190" y="120" width="490" height="40" rx="4" fill="#2ea043" stroke="#76b900"/>
+  <text x="435" y="137" text-anchor="middle" fill="#ffffff" font-size="11.5" font-weight="700">12× Looped Middle MoE Experts (blk.6..17 — executed 3×/token = 75% of depth)</text>
+  <text x="435" y="152" text-anchor="middle" fill="#d2ffd6" font-size="10">5.00 GiB · Prefetched to GDDR6 (0 PCIe traffic on looped passes)</text>
+
+  <!-- Hot KV 256 MiB = 56 px -->
+  <rect x="684" y="120" width="66" height="40" rx="4" fill="#1f6feb" stroke="#58a6ff"/>
+  <text x="717" y="137" text-anchor="middle" fill="#ffffff" font-size="10.5" font-weight="700">Hot KV</text>
+  <text x="717" y="152" text-anchor="middle" fill="#cae8ff" font-size="9.5">256 MiB</text>
+
+  <!-- VMM Compute Scratch 560 MiB = 72 px -->
+  <rect x="754" y="120" width="76" height="40" rx="4" fill="#6e40c9" stroke="#a371f7"/>
+  <text x="792" y="137" text-anchor="middle" fill="#ffffff" font-size="10.5" font-weight="700">Scratch</text>
+  <text x="792" y="152" text-anchor="middle" fill="#e2d4ff" font-size="9.5">~560 MiB</text>
+
+  <!-- Free Headroom ~1050+ MiB = 126 px -->
+  <rect x="834" y="120" width="126" height="40" rx="4" fill="#0d1117" stroke="#8cd600" stroke-dasharray="5,3" stroke-width="1.5"/>
+  <text x="897" y="137" text-anchor="middle" fill="#a3f018" font-size="10.5" font-weight="700">Free Headroom</text>
+  <text x="897" y="152" text-anchor="middle" fill="#8b949e" font-size="9.5">0.5–1.5 GiB (AC target)</text>
+
+  <!-- Host RAM Bar -->
+  <text x="40" y="183" fill="#79c0ff" font-size="12" font-weight="600">Host DDR5 RAM — UVM Cold / Overflow Tier (SetAccessedBy = GPU0, CPU-populated at load → 0 VRAM spike)</text>
+  <!-- Cold Outer Experts 4780 MiB = 520 px -->
+  <rect x="40" y="191" width="560" height="36" rx="4" fill="#1b3a5c" stroke="#58a6ff"/>
+  <text x="320" y="207" text-anchor="middle" fill="#e6edf3" font-size="11.5" font-weight="600">12× Outer Single-Pass MoE Experts (blk.0..5, blk.18..23 — 1×/token, only 8/128 = 6.25% active)</text>
+  <text x="320" y="221" text-anchor="middle" fill="#79c0ff" font-size="10">4.78 GiB · 64 KiB inward-aligned · Direct zero-fault PCIe reads by GPU mul_mat_id</text>
+
+  <!-- Overflow 32K KV Cache 1488 MiB = 356 px -->
+  <rect x="604" y="191" width="356" height="36" rx="4" fill="#2d2040" stroke="#a371f7"/>
+  <text x="782" y="207" text-anchor="middle" fill="#e6edf3" font-size="11.5" font-weight="600">Overflow 32K KV Cache (Global + SWA Tails)</text>
+  <text x="782" y="221" text-anchor="middle" fill="#d2a8ff" font-size="10">1.49 GiB · CPU-zeroed on clear() · Zero OOM at 32K+ ctx</text>
+
+  <!-- ====================================================================== -->
+  <!-- PANEL 2: ACCESS-COUNTER PAGE MIGRATION DIAGRAM                         -->
+  <!-- ====================================================================== -->
+  <rect x="24" y="254" width="952" height="206" rx="8" fill="#161b22" stroke="#30363d" stroke-width="1"/>
+  <text x="40" y="276" fill="#e6edf3" font-size="13.5" font-weight="700">2. Hardware Access-Counter Page Migration Lifecycle (Zero-Fault Path)</text>
+
+  <!-- Step 1: GPU SM Kernel -->
+  <rect x="40" y="294" width="165" height="66" rx="6" fill="#1f2d1a" stroke="#76b900" stroke-width="1.5"/>
+  <text x="122" y="314" text-anchor="middle" fill="#a3f018" font-size="11.5" font-weight="700">1. GPU SM Kernel</text>
+  <text x="122" y="330" text-anchor="middle" fill="#c9d1d9" font-size="10">mul_mat_id / FlashAttn</text>
+  <text x="122" y="345" text-anchor="middle" fill="#8b949e" font-size="9.5">Reads VA of expert / KV</text>
+
+  <!-- Arrow 1->2 -->
+  <line x1="205" y1="327" x2="245" y2="327" stroke="#8cd600" stroke-width="2" marker-end="url(#arrowGreen)"/>
+
+  <!-- Step 2: GPU GMMU PTE -->
+  <rect x="250" y="294" width="200" height="66" rx="6" fill="#16283d" stroke="#58a6ff" stroke-width="1.5"/>
+  <text x="350" y="314" text-anchor="middle" fill="#79c0ff" font-size="11.5" font-weight="700">2. GPU GMMU Page Table</text>
+  <text x="350" y="330" text-anchor="middle" fill="#c9d1d9" font-size="10">Pre-mapped via SetAccessedBy</text>
+  <text x="350" y="345" text-anchor="middle" fill="#3fb950" font-size="9.5" font-weight="600">✓ NO Replayable Page Fault</text>
+
+  <!-- Arrow 2->3 -->
+  <line x1="450" y1="327" x2="490" y2="327" stroke="#58a6ff" stroke-width="2" marker-end="url(#arrowBlue)"/>
+
+  <!-- Step 3: Remote PCIe Read + HW Counter -->
+  <rect x="495" y="294" width="215" height="66" rx="6" fill="#2b2114" stroke="#f0883e" stroke-width="1.5"/>
+  <text x="602" y="314" text-anchor="middle" fill="#ffa657" font-size="11.5" font-weight="700">3. Remote PCIe Read + Counter</text>
+  <text x="602" y="330" text-anchor="middle" fill="#c9d1d9" font-size="10">Direct Host DDR5 read (13.4 GB/s)</text>
+  <text x="602" y="345" text-anchor="middle" fill="#ffa657" font-size="9.5">HW Access Counter++ (per 64K/2M)</text>
+
+  <!-- Arrow 3->4 (Down-right into async migration path) -->
+  <line x1="710" y1="327" x2="750" y2="327" stroke="#f0883e" stroke-width="2" marker-end="url(#arrowOrange)"/>
+
+  <!-- Step 4: Notification Buffer -->
+  <rect x="755" y="294" width="205" height="66" rx="6" fill="#2d1f3d" stroke="#a371f7" stroke-width="1.5"/>
+  <text x="857" y="314" text-anchor="middle" fill="#d2a8ff" font-size="11.5" font-weight="700">4. Threshold Triggered</text>
+  <text x="857" y="330" text-anchor="middle" fill="#c9d1d9" font-size="10">hits ≥ uvm_ac_threshold (64–256)</text>
+  <text x="857" y="345" text-anchor="middle" fill="#8b949e" font-size="9.5">Writes HW Notification Buffer</text>
+
+  <!-- Async Return Path (Bottom of Panel 2) -->
+  <path d="M 857 360 L 857 398 L 716 398" fill="none" stroke="#8cd600" stroke-width="2" stroke-dasharray="5,3" marker-end="url(#arrowGreen)"/>
+
+  <!-- Step 5: Async Copy Engine Migration -->
+  <rect x="405" y="376" width="305" height="68" rx="6" fill="#192e22" stroke="#3fb950" stroke-width="1.5"/>
+  <text x="557" y="395" text-anchor="middle" fill="#56d364" font-size="11.5" font-weight="700">5. Async DMA Copy Engine (Off Critical Path)</text>
+  <text x="557" y="411" text-anchor="middle" fill="#c9d1d9" font-size="10">nvidia_uvm promotes hot 64K/2M page → Free VRAM</text>
+  <text x="557" y="426" text-anchor="middle" fill="#8b949e" font-size="9.5">(Skipped if PreferredLocation=Host or migration_enable=-1)</text>
+
+  <!-- Arrow 5->2 (PTE Update) -->
+  <path d="M 405 410 L 350 410 L 350 364" fill="none" stroke="#8cd600" stroke-width="2" marker-end="url(#arrowGreen)"/>
+  <text x="275" y="406" text-anchor="middle" fill="#a3f018" font-size="10" font-weight="600">6. PTE updated → Local GDDR6</text>
+  <text x="275" y="420" text-anchor="middle" fill="#8b949e" font-size="9.5">(Next hits run at 256 GB/s)</text>
+
+  <!-- ====================================================================== -->
+  <!-- PANEL 3: CRITICAL PATH — FREE vs IN USE                                -->
+  <!-- ====================================================================== -->
+  <rect x="24" y="474" width="952" height="226" rx="8" fill="#161b22" stroke="#30363d" stroke-width="1"/>
+  <text x="40" y="496" fill="#e6edf3" font-size="13.5" font-weight="700">3. Compute Critical Path: Blocked / In-Use vs Free (Per-Token Forward Pass)</text>
+
+  <!-- Row A: Default Fault-Driven UVM -->
+  <text x="40" y="522" fill="#f85149" font-size="11.5" font-weight="700">A. Naive UVM (No SetAccessedBy)</text>
+  <text x="40" y="535" fill="#8b949e" font-size="9.5">Critical path STALLED by faults</text>
+  <rect x="240" y="509" width="75" height="28" rx="4" fill="#238636"/>
+  <text x="277" y="527" text-anchor="middle" fill="#fff" font-size="10">SM Comp</text>
+  <rect x="319" y="509" width="165" height="28" rx="4" fill="#8b1e24" stroke="#f85149"/>
+  <text x="401" y="527" text-anchor="middle" fill="#ffdcd7" font-size="10" font-weight="600">STALL: GPU Page Fault + Evict</text>
+  <rect x="488" y="509" width="65" height="28" rx="4" fill="#238636"/>
+  <text x="520" y="527" text-anchor="middle" fill="#fff" font-size="10">SM Comp</text>
+  <rect x="557" y="509" width="195" height="28" rx="4" fill="#8b1e24" stroke="#f85149"/>
+  <text x="654" y="527" text-anchor="middle" fill="#ffdcd7" font-size="10" font-weight="600">STALL: Thrash Pin (300ms) + Fault</text>
+  <rect x="756" y="509" width="204" height="28" rx="4" fill="#8b1e24" stroke="#f85149" stroke-dasharray="4,2"/>
+  <text x="858" y="527" text-anchor="middle" fill="#ffdcd7" font-size="10">Severe Serialization</text>
+
+  <!-- Row B: Hybrid -ot CPU -->
+  <text x="40" y="572" fill="#79c0ff" font-size="11.5" font-weight="700">B. Hybrid -ot (Outer on CPU)</text>
+  <text x="40" y="585" fill="#8b949e" font-size="9.5">Fast DDR5, but sync barriers</text>
+  <rect x="240" y="559" width="105" height="28" rx="4" fill="#1f6feb"/>
+  <text x="292" y="577" text-anchor="middle" fill="#fff" font-size="10">CPU Outer 0..5</text>
+  <rect x="348" y="559" width="38" height="28" rx="3" fill="#9e6a03"/>
+  <text x="367" y="577" text-anchor="middle" fill="#fff" font-size="9">Sync</text>
+  <rect x="389" y="559" width="250" height="28" rx="4" fill="#2ea043"/>
+  <text x="514" y="577" text-anchor="middle" fill="#fff" font-size="10" font-weight="600">GPU Looped 6..17 (3× in GDDR6)</text>
+  <rect x="642" y="559" width="38" height="28" rx="3" fill="#9e6a03"/>
+  <text x="661" y="577" text-anchor="middle" fill="#fff" font-size="9">Sync</text>
+  <rect x="683" y="559" width="110" height="28" rx="4" fill="#1f6feb"/>
+  <text x="738" y="577" text-anchor="middle" fill="#fff" font-size="10">CPU Outer 18..23</text>
+  <text x="875" y="577" text-anchor="middle" fill="#79c0ff" font-size="10.5" font-weight="600">35.7 tok/s (breaks CUDA graph)</text>
+
+  <!-- Row C: UVM + Access Counters (Critical Path Free of Faults) -->
+  <text x="40" y="624" fill="#a3f018" font-size="11.5" font-weight="700">C. UVM + Access Counters</text>
+  <text x="40" y="637" fill="#3fb950" font-size="9.5" font-weight="600">SM Critical Path: NO Faults</text>
+  <!-- GPU SM Lane -->
+  <rect x="240" y="608" width="165" height="28" rx="4" fill="#2b5c34" stroke="#8cd600"/>
+  <text x="322" y="626" text-anchor="middle" fill="#e6edf3" font-size="10">GPU Outer 0..5 (Zero-Fault PTE)</text>
+  <rect x="408" y="608" width="260" height="28" rx="4" fill="#2ea043" stroke="#a3f018"/>
+  <text x="538" y="626" text-anchor="middle" fill="#ffffff" font-size="10.5" font-weight="700">GPU Looped 6..17 + Hot KV (256 GB/s)</text>
+  <rect x="671" y="608" width="165" height="28" rx="4" fill="#2b5c34" stroke="#8cd600"/>
+  <text x="753" y="626" text-anchor="middle" fill="#e6edf3" font-size="10">GPU Outer 18..23 (Zero-Fault)</text>
+  <text x="900" y="626" text-anchor="middle" fill="#a3f018" font-size="10.5" font-weight="700">24.1 tok/s</text>
+
+  <!-- Off-Path Copy Engine Lane -->
+  <text x="40" y="666" fill="#d2a8ff" font-size="11" font-weight="600">↳ Async Copy Engine (CE)</text>
+  <text x="40" y="679" fill="#8b949e" font-size="9.5">Off critical path (overlapped)</text>
+  <rect x="240" y="652" width="165" height="22" rx="4" fill="#21262d" stroke="#30363d" stroke-dasharray="3,2"/>
+  <text x="322" y="667" text-anchor="middle" fill="#8b949e" font-size="9.5">HW Counters Accumulate</text>
+  <rect x="408" y="652" width="260" height="22" rx="4" fill="#2d1f3d" stroke="#a371f7"/>
+  <text x="538" y="667" text-anchor="middle" fill="#d2a8ff" font-size="9.5" font-weight="600">Async DMA Promotes Hot 64K/2M Pages → Free VRAM (Free Critical Path)</text>
+  <rect x="671" y="652" width="165" height="22" rx="4" fill="#21262d" stroke="#30363d" stroke-dasharray="3,2"/>
+  <text x="753" y="667" text-anchor="middle" fill="#8b949e" font-size="9.5">Zero SM Warp Stall</text>
+</svg>

@@ -21,17 +21,34 @@ Tested on **RTX 4060 Laptop 8 GB** (`sm_89`, PCIe 4.0 x8) + **Ryzen 7 7840HS** (
 | *Ref: Generic CPU-MoE (`-ncmoe 24`)* | Hybrid GPU+CPU | 230.59 tok/s | 20.15 tok/s | < 3,000 MiB | > 4,800 MiB |
 | *Ref: Selective `-ot` (`blk.0..5,18..23=CPU`)* | Hybrid GPU+CPU | 528.56 tok/s | 35.67 tok/s | ~7,100 MiB | ~780 MiB |
 
-* **+50.5% prefill** (`347.0` vs `230.6 tok/s`) and **+19.8% decode** (`24.14` vs `20.15 tok/s`) over `-ncmoe 24` while staying **100% on GPU**.
-* **32K context (`1,744 MiB` KV cache)** runs cleanly on 8 GB VRAM by keeping `256 MiB` of global KV layers in GDDR6 and offloading `1,488 MiB` to zero-fault `SetAccessedBy(GPU)` UVM Host RAM.
+---
+
+## Memory Placement, Page Migration & Critical Path
+
+![UVM Placement, Page Migration & Critical Path](assets/uvm_placement_migration.svg)
+
+### Host vs Device Memory Placement
+* **Device GDDR6 VRAM (256 GB/s, `PreferredLocation = GPU`):** Holds dense/attention weights (`1.30 GiB`), the 12 3×-looped middle MoE layers (`blk.6..17`, `5.00 GiB` = 75% of logical depth), hot global KV cache (`256 MiB`), VMM compute scratch (`~560 MiB`), and **0.5–1.5 GiB of reserved free VRAM headroom** enforced live via `cudaMemGetInfo()`.
+* **Host DDR5 RAM (`SetAccessedBy = GPU0`, CPU-populated at load):** Holds the 12 single-pass outer MoE layers (`blk.0..5, 18..23`, `4.78 GiB`, aligned inward to 64 KiB GPU pages) and overflow 32K KV-cache tails (`1.49 GiB`), consuming **0 MiB VRAM** during model load and KV `clear()`.
+
+### How the Critical Path Stays Free (vs In Use)
+* **Critical Path FREE (Loop Compute & Async Migration):**
+  * Pre-mapping Host tensors via `cudaMemAdviseSetAccessedBy(GPU0)` eliminates replayable GPU page faults from the SM execution path.
+  * Dense weights, hot KV cache, and all 36 looped-layer passes (`3 × 12` middle layers) run continuously on GPU SMs at full **256 GB/s GDDR6** with no CPU↔GPU graph splits or sync barriers.
+  * When hardware Access Counters cross `uvm_perf_access_counter_threshold`, `nvidia_uvm` schedules 64 KiB / 2 MiB page promotions on the **asynchronous DMA Copy Engine (CE)** into the free VRAM headroom—overlapped off the SM compute critical path.
+* **Critical Path IN USE (PCIe Read Latency on Cold Outer Experts):**
+  * During the 12 single-pass outer MoE layers (`blk.0..5, 18..23`), GPU warps read the `8 / 128` (`6.25%`) active expert weights directly over PCIe 4.0 x8 (`13.4 GB/s` measured). That remote PCIe read sits on the critical path of those outer layers (~18 ms/token total), which sets the ~24.1 tok/s ceiling on a PCIe 4.0 x8 laptop.
 
 ---
 
-## How It Works (`patches/ggml-cuda-uvm-actrs.patch`)
+## Why UVM + Access Counters Is Better vs Worse
 
-1. **Zero-Fault PTE Mapping & Access Counters:** Calls `cudaMemAdvise(..., cudaMemAdviseSetAccessedBy, gpuLoc)` on managed allocations for direct PCIe reads (13.4 GB/s measured) and hardware access-counter tracking.
-2. **Looped-MoE Tiering:** Prefetches dense weights (`1.3 GiB`) and 3×-looped middle layers (`blk.6..17`, `5.0 GiB`) to GDDR6 (`PreferredLocation(GPU)`), while populating cold single-pass outer experts directly into Host RAM via CPU `memcpy` aligned inward to 64 KiB GPU pages.
-3. **KV-Cache UVM Offloading:** Budgets hot KV layers up to `GGML_CUDA_UVM_KV_VRAM_MIB` in VRAM and places overflow KV layers/tails in Host-backed `SetAccessedBy(GPU)` UVM (cleared on CPU to avoid VRAM spikes).
-4. **Live VRAM Watermark:** Enforces `GGML_CUDA_UVM_MIN_FREE_MIB` via `cudaMemGetInfo()` during loading so device memory never saturates.
+| Where UVM + Access Counters Is **Better** | Where UVM + Access Counters Is **Worse** |
+| :--- | :--- |
+| **100% GPU execution & unbroken CUDA graphs:** Beats generic `-ncmoe 24` by **+50.5% prefill** (`347.0` vs `230.6 tok/s`) and **+19.8% decode** (`24.14` vs `20.15 tok/s`) with zero CPU compute threads. | **PCIe 4.0 x8 bandwidth ceiling vs local CPU DDR5:** On a mobile RTX 4060 (13.4 GB/s PCIe vs ~65 GB/s dual-channel DDR5), hybrid `-ot` CPU execution of outer MoE experts is faster on decode (**35.67 vs 24.14 tok/s**). |
+| **Seamless long-context KV cache scaling:** Runs **32K context (`1,744 MiB` KV)** cleanly on an 8 GB GPU (`1,329 MiB` VRAM free) with zero manual KV-layer splits. | **Non-ATS Linux kernel default:** On x86_64 PCIe systems without ATS/C2C, `nvidia_uvm` defaults `uvm_perf_access_counter_migration_enable=-1` (off); enabling hardware hot-page migration requires a root `modprobe` override. |
+| **Fine-grained sparse MoE reads:** GPU `mul_mat_id` fetches only the `6.25%` active experts over PCIe without migrating whole 400 MiB layer tensors. | **VRAM headroom tax:** Reserving 0.5–1.5 GiB of free VRAM for migration headroom and scratch leaves slightly less static VRAM than tight manual `-ot` tuning. |
+| **Scales with interconnect speed:** On PCIe 5.0 x16 (~64 GB/s) or Grace Hopper/Blackwell NVLink-C2C (~900 GB/s with native ATS), zero-fault UVM + Access Counters directly closes the gap with local VRAM. | **Page-granularity mismatch:** Hardware migration operates on 64 KiB / 2 MiB chunks, so randomly routed cold experts should stay Host-preferred (`PIN_COLD_HOST=1`) to avoid migrating unused neighbor experts. |
 
 ---
 
