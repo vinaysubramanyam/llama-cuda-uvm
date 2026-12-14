@@ -1,25 +1,36 @@
 # llama-cuda-uvm
 
-CUDA Unified Virtual Memory (UVM) and [Access-Counter](https://docs.nvidia.com/cuda/cuda-programming-guide/04-special-topics/unified-memory.html#um-access-counters) weight & KV-cache offloading for `llama.cpp`, enabling **100% GPU execution (`-ngl 99`)** of oversubscribed MoE models on an 8 GB VRAM GPU with bounded VRAM usage.
+CUDA Unified Virtual Memory (UVM), [Access-Counter](https://docs.nvidia.com/cuda/cuda-programming-guide/04-special-topics/unified-memory.html#um-access-counters) tiering, and **Async Copy Engine (CE) + GDDR6 LRU Expert Caching** for `llama.cpp` — enabling **100% GPU execution (`-ngl 99`)** of oversubscribed MoE models on an 8 GB VRAM GPU with bounded VRAM usage.
 
 ---
 
-## Performance Results
+## Performance & GPU Power Results
 
-Tested on **RTX 4060 Laptop 8 GB** (`sm_89`, PCIe 4.0 x8) + **Ryzen 7 7840HS** (14 GiB RAM) running **Inkling 2 Mini** (`UD-IQ3_XXS`, **26.07B** looped MoE, **10.85 GiB** weights).
+Tested on **RTX 4060 Laptop 8 GB** (`sm_89`, **PCIe 4.0 x8** ~12.5 GB/s, 70W TGP, 2 hardware Copy Engines) + **Ryzen 7 7840HS** (14 GiB RAM) running **Inkling 2 Mini** (`UD-IQ3_XXS`, **26.07B** looped MoE, **10.85 GiB** weights).
 
-![Performance Comparison](assets/perf_comparison.svg)
+![Performance & Power Comparison](assets/perf_comparison.svg)
 
-| Technique | Backend | Prefill (`pp512`) | Decode (`tg128`) | Peak VRAM | Min Free VRAM |
+| Technique | Backend | Prefill (`pp512`) | Decode (`tg128`) | Active GPU Power | Peak VRAM (Min Free) |
 | :--- | :--- | :---: | :---: | :---: | :---: |
-| **UVM `actrs` Guided** (`5.8 GiB` budget) | 100% GPU (`-ngl 99`) | 301.67 tok/s | 21.15 tok/s | 6,340 / 8,188 MiB | 1,549 MiB |
-| **UVM `actrs` Dynamic** (`PIN_COLD_HOST=0`) | 100% GPU (`-ngl 99`) | 303.26 tok/s | 21.14 tok/s | 6,342 / 8,188 MiB | 1,547 MiB |
-| **UVM `actrs` Tuned** (12/12 looped layers in VRAM) | 100% GPU (`-ngl 99`) | 314.24 tok/s | 22.36 tok/s | 6,596 / 8,188 MiB | 1,293 MiB |
-| **UVM `actrs` Max-Fit** (14/24 layers in VRAM) | **100% GPU (`-ngl 99`)** | **347.03 tok/s** | **24.14 tok/s** | **7,364 / 8,188 MiB** | **525 MiB** |
-| **UVM `actrs` Long-Context (`d=8192`)** | 100% GPU (`-ngl 99`) | 206.56 tok/s | 17.90 tok/s (`tg64`) | 6,728 / 8,188 MiB | 1,161 MiB |
-| **UVM `actrs` 32K KV Offload (`-c 32768`)** | 100% GPU (`-ngl 99`) | Served (1,744 MiB KV) | Served | 6,560 / 8,188 MiB | 1,329 MiB |
-| *Ref: Generic CPU-MoE (`-ncmoe 24`)* | Hybrid GPU+CPU | 230.59 tok/s | 20.15 tok/s | < 3,000 MiB | > 4,800 MiB |
-| *Ref: Selective `-ot` (`blk.0..5,18..23=CPU`)* | Hybrid GPU+CPU | 528.56 tok/s | 35.67 tok/s | ~7,100 MiB | ~780 MiB |
+| **UVM `actrs` Guided (SM)** (`5.8 GiB`) | 100% GPU (`-ngl 99`) | 301.67 tok/s | 21.15 tok/s | 38.8 W | 6,340 / 8,188 MiB (1,549 MiB) |
+| **UVM `actrs` Max-Fit (SM)** (`14/24` lyrs) | 100% GPU (`-ngl 99`) | 347.03 tok/s | 24.14 tok/s | 41.3 W | 7,364 / 8,188 MiB (525 MiB) |
+| **UVM `actrs` + Async CE + 768M LRU** | **100% GPU (`-ngl 99`)** | **548.03 tok/s** | **24.42 tok/s** | **43.1 W** | **7,322 / 8,188 MiB (567 MiB)** |
+| **UVM `actrs` 32K KV Offload (`-c 32768`)** | 100% GPU (`-ngl 99`) | Served (1,744 MiB KV) | Served | — | 6,560 / 8,188 MiB (1,329 MiB) |
+| *Ref: Generic CPU-MoE (`-ncmoe 24`)* | Hybrid GPU+CPU | 230.59 tok/s | 20.15 tok/s | 31.7 W | < 3,000 MiB (> 4,800 MiB) |
+| *Ref: Selective `-ot` (`blk.0..5,18..23=CPU`)* | Hybrid GPU+CPU | 528.56 tok/s | 35.67 tok/s | 45.8 W | ~7,100 MiB (~780 MiB) |
+
+### 65s+ Sustained Multi-Domain Public MoE Benchmark
+Continuous 65s+ runs cycling interleaved prompts from **MMLU-Pro** (all 14 subjects), **HumanEval** (Python), and **GSM8K** (math reasoning) at `-c 16384` to exercise all 128 MoE experts (`scripts/run_sustained_moe_bench.py`):
+
+![65s+ Sustained Multi-Domain MoE Benchmark](assets/sustained_moe_bench.svg)
+
+| Configuration (100% GPU, `-c 16384`) | Duration | Domains / Reqs | Avg Prefill | Avg Decode | Sustained Power | Peak VRAM (Min Free) |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| **UVM Dynamic AC (SM Zero-Copy)** | 67.2 s | 6 domains / 6 reqs | 103.7 tok/s | 15.25 tok/s | 32.7 W | 6,444 / 8,188 MiB (1,445 MiB) |
+| **UVM Max-Fit 14/24 (SM Zero-Copy)** | 70.3 s | 7 domains / 7 reqs | 132.1 tok/s | 16.80 tok/s | 36.8 W | 7,338 / 8,188 MiB (551 MiB) |
+| **UVM Async CE + 640M LRU (`USE_CE=1`)** | **68.6 s** | **9 domains / 9 reqs** | **199.4 tok/s** | **22.11 tok/s** *(74.7% hit)* | **42.2 W** | **7,322 / 8,188 MiB (567 MiB)** |
+
+* Switching cold expert transfers from **SM zero-copy → Async Copy Engine (`ce_stream`) + GDDR6 LRU Cache** achieved a **74.7% hit rate** (`206,100` hits / `69,802` misses, `106.0 GiB` transferred via CE DMA), boosting sustained decode by **+31.6%** and sustained prefill by **+50.9%**, while raising `llama-bench` prefill to **548.0 tok/s** (faster than hybrid `-ot CPU`).
 
 ---
 
@@ -28,27 +39,29 @@ Tested on **RTX 4060 Laptop 8 GB** (`sm_89`, PCIe 4.0 x8) + **Ryzen 7 7840HS** (
 ![UVM Placement, Page Migration & Critical Path](assets/uvm_placement_migration.svg)
 
 ### Host vs Device Memory Placement
-* **Device GDDR6 VRAM (256 GB/s, `PreferredLocation = GPU`):** Holds dense/attention weights (`1.30 GiB`), the 12 3×-looped middle MoE layers (`blk.6..17`, `5.00 GiB` = 75% of logical depth), hot global KV cache (`256 MiB`), VMM compute scratch (`~560 MiB`), and **0.5–1.5 GiB of reserved free VRAM headroom** enforced live via `cudaMemGetInfo()`.
-* **Host DDR5 RAM (`SetAccessedBy = GPU0`, CPU-populated at load):** Holds the 12 single-pass outer MoE layers (`blk.0..5, 18..23`, `4.78 GiB`, aligned inward to 64 KiB GPU pages) and overflow 32K KV-cache tails (`1.49 GiB`), consuming **0 MiB VRAM** during model load and KV `clear()`.
+* **Device GDDR6 VRAM (612 GB/s measured, `PreferredLocation = GPU`):** Holds dense/attention weights (`1.30 GiB`), the 12 3×-looped middle MoE layers (`blk.6..17`, `5.00 GiB` = 75% of logical depth), hot global KV cache (`256 MiB`), the **Async Copy Engine LRU Expert Cache** (`640–768 MiB` = 320–384 × 2 MiB slots), VMM scratch, and **>= 450–1,500 MiB of free VRAM headroom** enforced live via `cudaMemGetInfo()`.
+* **Host DDR5 RAM (`SetAccessedBy = GPU0`, CPU-populated at load):** Holds the 12 single-pass outer MoE layers (`blk.0..5, 18..23`, `4.78 GiB`, aligned inward to 64 KiB GPU pages) and overflow 32K KV-cache tails (`1.49 GiB`), consuming **0 MiB VRAM** at model load and KV `clear()`.
 
-### How the Critical Path Stays Free (vs In Use)
-* **Critical Path FREE (Loop Compute & Async Migration):**
-  * Pre-mapping Host tensors via `cudaMemAdviseSetAccessedBy(GPU0)` eliminates replayable GPU page faults from the SM execution path.
-  * Dense weights, hot KV cache, and all 36 looped-layer passes (`3 × 12` middle layers) run continuously on GPU SMs at full **256 GB/s GDDR6** with no CPU↔GPU graph splits or sync barriers.
-  * When hardware Access Counters cross `uvm_perf_access_counter_threshold`, `nvidia_uvm` schedules 64 KiB / 2 MiB page promotions on the **asynchronous DMA Copy Engine (CE)** into the free VRAM headroom—overlapped off the SM compute critical path.
-* **Critical Path IN USE (PCIe Read Latency on Cold Outer Experts):**
-  * During the 12 single-pass outer MoE layers (`blk.0..5, 18..23`), GPU warps read the `8 / 128` (`6.25%`) active expert weights directly over PCIe 4.0 x8 (`13.4 GB/s` measured). That remote PCIe read sits on the critical path of those outer layers (~18 ms/token total), which sets the ~24.1 tok/s ceiling on a PCIe 4.0 x8 laptop.
+### Why PCIe Bandwidth Was Low & How Async Copy Engine (CE) Fixes It
+* **Physical link limit:** RTX 4060 Laptop (`AD107`) is physically wired to **PCIe 4.0 x8** (`Max 8x, Current 8x` in `nvidia-smi -q`), capping raw PCIe payload bandwidth at **~11.7–12.5 GB/s** (vs **612.5 GB/s** local GDDR6).
+* **SM Zero-Copy vs Async Copy Engine (CE):**
+  * With SM zero-copy, SMs re-read the same expert tiles across PCIe during prefill (`pp512` stuck at `314–347 tok/s`) and transfer `100%` of active outer experts on every decode token (0% caching, leaving GPU under-utilized at `32.7–36.8W`).
+  * With **`GGML_CUDA_UVM_USE_CE=1`**, `ggml_cuda_mul_mat_id` routes cache misses through a dedicated **`cudaStreamNonBlocking` Copy Engine stream (`ce_stream`)** via `cudaMemcpyAsync` into a **640–768 MiB GDDR6 LRU cache** (`320–384` slots). SMs compute strictly on **612 GB/s local GDDR6**, achieving **74.7% sustained hit rate** and pushing prefill to **548.0 tok/s**.
+
+### Critical Path: Free vs In Use
+* **Critical Path FREE:** Dense layers, hot KV cache, all 36 looped-layer passes (`3 × 12` middle layers), and **74.7% of outer expert lookups (CE LRU hits)** execute strictly on GPU SMs at local GDDR6 speed with zero page faults and zero CPU syncs. Hardware Access-Counter migrations also run asynchronously on the Copy Engine off the SM critical path.
+* **Critical Path IN USE:** On outer-layer CE cache misses (`25.3%` of lookups), `compute_stream` waits on `ev_ce_done` while `ce_stream` DMAs the 1.4–1.9 MiB expert slice over PCIe 4.0 x8 (~0.15 ms/slice).
 
 ---
 
-## Why UVM + Access Counters Is Better vs Worse
+## Why UVM + Access Counters + CE Is Better vs Worse
 
-| Where UVM + Access Counters Is **Better** | Where UVM + Access Counters Is **Worse** |
+| Where UVM + Access Counters + CE Is **Better** | Where It Is **Worse** |
 | :--- | :--- |
-| **100% GPU execution & unbroken CUDA graphs:** Beats generic `-ncmoe 24` by **+50.5% prefill** (`347.0` vs `230.6 tok/s`) and **+19.8% decode** (`24.14` vs `20.15 tok/s`) with zero CPU compute threads. | **PCIe 4.0 x8 bandwidth ceiling vs local CPU DDR5:** On a mobile RTX 4060 (13.4 GB/s PCIe vs ~65 GB/s dual-channel DDR5), hybrid `-ot` CPU execution of outer MoE experts is faster on decode (**35.67 vs 24.14 tok/s**). |
-| **Seamless long-context KV cache scaling:** Runs **32K context (`1,744 MiB` KV)** cleanly on an 8 GB GPU (`1,329 MiB` VRAM free) with zero manual KV-layer splits. | **Non-ATS Linux kernel default:** On x86_64 PCIe systems without ATS/C2C, `nvidia_uvm` defaults `uvm_perf_access_counter_migration_enable=-1` (off); enabling hardware hot-page migration requires a root `modprobe` override. |
-| **Fine-grained sparse MoE reads:** GPU `mul_mat_id` fetches only the `6.25%` active experts over PCIe without migrating whole 400 MiB layer tensors. | **VRAM headroom tax:** Reserving 0.5–1.5 GiB of free VRAM for migration headroom and scratch leaves slightly less static VRAM than tight manual `-ot` tuning. |
-| **Scales with interconnect speed:** On PCIe 5.0 x16 (~64 GB/s) or Grace Hopper/Blackwell NVLink-C2C (~900 GB/s with native ATS), zero-fault UVM + Access Counters directly closes the gap with local VRAM. | **Page-granularity mismatch:** Hardware migration operates on 64 KiB / 2 MiB chunks, so randomly routed cold experts should stay Host-preferred (`PIN_COLD_HOST=1`) to avoid migrating unused neighbor experts. |
+| **100% GPU execution & top prefill:** **548.0 tok/s** `pp512` (beats both `-ncmoe 24` at 230.6 and hybrid `-ot CPU` at 528.6) with zero CPU compute threads. | **PCIe 4.0 x8 decode ceiling vs local DDR5 CPU:** On a mobile x8 link (~12.5 GB/s vs ~65 GB/s DDR5), hybrid `-ot` CPU execution of outer MoE experts still wins pure decode (**35.67 vs 24.42 tok/s**). |
+| **Seamless 32K+ KV cache scaling:** Runs **32K context (`1,744 MiB` KV)** cleanly on 8 GB VRAM (`1,329 MiB` free) with zero manual KV splits. | **Non-ATS Linux kernel default:** On x86_64 PCIe systems without ATS/C2C, `nvidia_uvm` defaults `uvm_perf_access_counter_migration_enable=-1` (off); hardware migration requires a `modprobe` override. |
+| **Exploits Zipfian MoE locality via CE LRU:** **74.7% hit rate** across 9 diverse domains cuts PCIe traffic ~4× over raw zero-copy. | **Host `ids` read disables CUDA graphs on cold layers:** CE staging reads the 32-byte `ids` tensor per cold `MUL_MAT_ID` call (hot layers remain unaffected). |
+| **Scales with interconnect bandwidth:** On PCIe 5.0 x16 (~64 GB/s) or Grace Hopper/Blackwell NVLink-C2C (~900 GB/s with native ATS), CE + UVM closes the decode gap with local VRAM. | **VRAM budget tradeoff:** Reserving 640–768 MiB for the CE LRU cache + 450+ MiB free VRAM headroom requires slightly more careful budgeting on 8 GB cards. |
 
 ---
 
@@ -61,14 +74,21 @@ cd llama.cpp && git apply /path/to/llama-cuda-uvm/patches/ggml-cuda-uvm-actrs.pa
 cmake -B build -DCMAKE_BUILD_TYPE=Release -DGGML_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES=89 -DGGML_NATIVE=ON
 cmake --build build --config Release -j 6 --target llama-bench llama-cli llama-server
 
-# 2. Run 100%-GPU UVM benchmarks (with live VRAM telemetry)
-MODEL=/path/to/Inkling-2-Mini-UD-IQ3_XXS.gguf ./scripts/run_actrs_experiments.sh
+# 2. Run 100%-GPU Async Copy Engine (CE) + UVM benchmark
+GGML_CUDA_ENABLE_UNIFIED_MEMORY=1 GGML_CUDA_UVM_ACCESS_COUNTERS=1 \
+GGML_CUDA_UVM_USE_CE=1 GGML_CUDA_UVM_CE_CACHE_MIB=768 \
+GGML_CUDA_UVM_VRAM_BUDGET_MIB=6450 GGML_CUDA_UVM_MIN_FREE_MIB=450 \
+./build/bin/llama-bench -m /path/to/Inkling-2-Mini-UD-IQ3_XXS.gguf -ngl 99 -p 512 -n 128
 
-# 3. Optional: enable kernel hardware access-counter migration on non-ATS PCIe Linux
-sudo rmmod nvidia_uvm && sudo modprobe nvidia_uvm uvm_perf_access_counter_migration_enable=1 uvm_perf_access_counter_threshold=64
+# 3. Run 65s+ sustained multi-domain public benchmark (MMLU-Pro + HumanEval + GSM8K)
+GGML_CUDA_ENABLE_UNIFIED_MEMORY=1 GGML_CUDA_UVM_ACCESS_COUNTERS=1 \
+GGML_CUDA_UVM_USE_CE=1 GGML_CUDA_UVM_CE_CACHE_MIB=640 \
+GGML_CUDA_UVM_VRAM_BUDGET_MIB=6450 GGML_CUDA_UVM_MIN_FREE_MIB=450 \
+python3 scripts/run_sustained_moe_bench.py --name UVM-AsyncCE --duration 65 --out /tmp/sustained_ce.json
 ```
 
 ### Files
-* [`patches/ggml-cuda-uvm-actrs.patch`](patches/ggml-cuda-uvm-actrs.patch) — `ggml-cuda.cu` patch for UVM Access-Counter weight & KV-cache offloading.
+* [`patches/ggml-cuda-uvm-actrs.patch`](patches/ggml-cuda-uvm-actrs.patch) — `ggml-cuda.cu` patch (UVM Access-Counter tiering + Async Copy Engine `ce_stream` LRU cache + KV offloading + live VRAM guard).
+* [`scripts/run_sustained_moe_bench.py`](scripts/run_sustained_moe_bench.py) — 65s+ sustained multi-domain benchmark runner (`MMLU-Pro`, `HumanEval`, `GSM8K`) with 0.5s `nvidia-smi` VRAM/power/temp telemetry.
+* [`scripts/run_actrs_experiments.sh`](scripts/run_actrs_experiments.sh) — `llama-bench` experiment suite with VRAM telemetry.
 * [`probes/test_uvm_actrs.cu`](probes/test_uvm_actrs.cu) — Standalone CUDA UVM / HMM / Access-Counter & PCIe bandwidth probe.
-* [`scripts/run_actrs_experiments.sh`](scripts/run_actrs_experiments.sh) — Benchmark suite with 0.5s `nvidia-smi` VRAM sampling.

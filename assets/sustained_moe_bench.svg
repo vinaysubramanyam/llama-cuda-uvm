@@ -1,0 +1,100 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 400" width="1000" height="400" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif">
+  <defs>
+    <linearGradient id="smBar" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#8cd600"/>
+      <stop offset="100%" stop-color="#5e9600"/>
+    </linearGradient>
+    <linearGradient id="ceBar" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#b8ff38"/>
+      <stop offset="100%" stop-color="#6cab00"/>
+    </linearGradient>
+    <linearGradient id="pwrBar2" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#ffa657"/>
+      <stop offset="100%" stop-color="#d15704"/>
+    </linearGradient>
+  </defs>
+
+  <rect x="0" y="0" width="1000" height="400" rx="12" fill="#0d1117" stroke="#30363d" stroke-width="1.5"/>
+  <text x="500" y="32" text-anchor="middle" fill="#f0f6fc" font-size="17" font-weight="700">65s+ Sustained Multi-Domain MoE Benchmark (MMLU-Pro + HumanEval + GSM8K)</text>
+  <text x="500" y="52" text-anchor="middle" fill="#8b949e" font-size="12">100% GPU (-ngl 99, -c 16384) · Interleaved Domains to Exercise All 128 MoE Experts · Peak Temp 55–57°C</text>
+
+  <!-- Panel 1: Avg Decode (max=30) -->
+  <text x="180" y="86" text-anchor="middle" fill="#e6edf3" font-size="13" font-weight="700">Sustained Decode (tok/s)</text>
+  <g stroke="#21262d" stroke-width="1">
+    <line x1="55" y1="280" x2="310" y2="280" stroke="#484f58"/>
+    <line x1="55" y1="220" x2="310" y2="220"/>
+    <line x1="55" y1="160" x2="310" y2="160"/>
+    <line x1="55" y1="100" x2="310" y2="100"/>
+  </g>
+  <g fill="#8b949e" font-size="10.5" text-anchor="end">
+    <text x="48" y="284">0</text><text x="48" y="224">10</text><text x="48" y="164">20</text><text x="48" y="104">30</text>
+  </g>
+  <!-- scale=6 px/tok -->
+  <rect x="75"  y="188.5" width="54" height="91.5" rx="4" fill="url(#smBar)"/>
+  <text x="102" y="181" text-anchor="middle" fill="#a3f018" font-size="11.5" font-weight="700">15.25</text>
+  <rect x="155" y="179.2" width="54" height="100.8" rx="4" fill="url(#smBar)"/>
+  <text x="182" y="172" text-anchor="middle" fill="#a3f018" font-size="11.5" font-weight="700">16.80</text>
+  <rect x="235" y="147.3" width="54" height="132.7" rx="4" fill="url(#ceBar)" stroke="#e2ff99" stroke-width="1"/>
+  <text x="262" y="140" text-anchor="middle" fill="#d2ff72" font-size="11.5" font-weight="700">22.11</text>
+
+  <g fill="#c9d1d9" font-size="10.5" text-anchor="middle">
+    <text x="102" y="298">UVM Dynamic</text><text x="102" y="311" fill="#8b949e">(SM, 67.2s)</text>
+    <text x="182" y="298">UVM Max-Fit</text><text x="182" y="311" fill="#8b949e">(SM, 70.3s)</text>
+    <text x="262" y="298" fill="#d2ff72" font-weight="700">UVM Async CE</text><text x="262" y="311" fill="#d2ff72">(74.7% hit, 68.6s)</text>
+  </g>
+
+  <!-- Panel 2: Avg Prefill (max=240) -->
+  <text x="505" y="86" text-anchor="middle" fill="#e6edf3" font-size="13" font-weight="700">Sustained Prefill (tok/s)</text>
+  <g stroke="#21262d" stroke-width="1">
+    <line x1="380" y1="280" x2="635" y2="280" stroke="#484f58"/>
+    <line x1="380" y1="220" x2="635" y2="220"/>
+    <line x1="380" y1="160" x2="635" y2="160"/>
+    <line x1="380" y1="100" x2="635" y2="100"/>
+  </g>
+  <g fill="#8b949e" font-size="10.5" text-anchor="end">
+    <text x="373" y="284">0</text><text x="373" y="224">80</text><text x="373" y="164">160</text><text x="373" y="104">240</text>
+  </g>
+  <!-- scale=0.75 px/tok -->
+  <rect x="400" y="202.2" width="54" height="77.8" rx="4" fill="url(#smBar)"/>
+  <text x="427" y="195" text-anchor="middle" fill="#a3f018" font-size="11.5" font-weight="700">103.7</text>
+  <rect x="480" y="180.9" width="54" height="99.1" rx="4" fill="url(#smBar)"/>
+  <text x="507" y="174" text-anchor="middle" fill="#a3f018" font-size="11.5" font-weight="700">132.1</text>
+  <rect x="560" y="130.5" width="54" height="149.5" rx="4" fill="url(#ceBar)" stroke="#e2ff99" stroke-width="1"/>
+  <text x="587" y="123" text-anchor="middle" fill="#d2ff72" font-size="11.5" font-weight="700">199.4</text>
+
+  <g fill="#c9d1d9" font-size="10.5" text-anchor="middle">
+    <text x="427" y="298">UVM Dynamic</text><text x="427" y="311" fill="#8b949e">(SM)</text>
+    <text x="507" y="298">UVM Max-Fit</text><text x="507" y="311" fill="#8b949e">(SM)</text>
+    <text x="587" y="298" fill="#d2ff72" font-weight="700">UVM Async CE</text><text x="587" y="311" fill="#d2ff72">(+51% vs SM)</text>
+  </g>
+
+  <!-- Panel 3: Sustained GPU Power (max=60W) -->
+  <text x="830" y="86" text-anchor="middle" fill="#ffa657" font-size="13" font-weight="700">Sustained GPU Power (W)</text>
+  <g stroke="#21262d" stroke-width="1">
+    <line x1="705" y1="280" x2="960" y2="280" stroke="#484f58"/>
+    <line x1="705" y1="220" x2="960" y2="220"/>
+    <line x1="705" y1="160" x2="960" y2="160"/>
+    <line x1="705" y1="100" x2="960" y2="100"/>
+  </g>
+  <g fill="#8b949e" font-size="10.5" text-anchor="end">
+    <text x="698" y="284">0</text><text x="698" y="224">20</text><text x="698" y="164">40</text><text x="698" y="104">60W</text>
+  </g>
+  <!-- scale=3.0 px/W -->
+  <rect x="725" y="181.9" width="54" height="98.1" rx="4" fill="url(#pwrBar2)"/>
+  <text x="752" y="175" text-anchor="middle" fill="#ffa657" font-size="11.5" font-weight="700">32.7W</text>
+  <rect x="805" y="169.6" width="54" height="110.4" rx="4" fill="url(#pwrBar2)"/>
+  <text x="832" y="163" text-anchor="middle" fill="#ffa657" font-size="11.5" font-weight="700">36.8W</text>
+  <rect x="885" y="153.4" width="54" height="126.6" rx="4" fill="url(#pwrBar2)" stroke="#ffd2a6" stroke-width="1"/>
+  <text x="912" y="146" text-anchor="middle" fill="#ffd2a6" font-size="11.5" font-weight="700">42.2W</text>
+
+  <g fill="#c9d1d9" font-size="10.5" text-anchor="middle">
+    <text x="752" y="298">UVM Dynamic</text><text x="752" y="311" fill="#8b949e">(SM)</text>
+    <text x="832" y="298">UVM Max-Fit</text><text x="832" y="311" fill="#8b949e">(SM)</text>
+    <text x="912" y="298" fill="#d2ff72" font-weight="700">UVM Async CE</text><text x="912" y="311" fill="#ffa657">(567M free)</text>
+  </g>
+
+  <!-- Footer -->
+  <rect x="55" y="336" width="905" height="46" rx="6" fill="#161b22" stroke="#30363d" stroke-width="1"/>
+  <text x="507" y="355" text-anchor="middle" fill="#d2ff72" font-size="12" font-weight="700">Async Copy Engine (CE) + 640 MiB LRU Cache: 74.7% hit rate (206,100 hits / 69,802 misses, 106.0 GiB CE DMA) over 68.6s across 9 domains</text>
+  <text x="507" y="372" text-anchor="middle" fill="#8b949e" font-size="11">+31.6% sustained decode (22.11 vs 16.80 tok/s) &amp; +50.9% sustained prefill (199.4 vs 132.1 tok/s) vs SM Zero-Copy · Zero VRAM drift</text>
+</svg>

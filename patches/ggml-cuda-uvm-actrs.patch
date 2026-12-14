@@ -1,5 +1,5 @@
 diff --git a/ggml/src/ggml-cuda/ggml-cuda.cu b/ggml/src/ggml-cuda/ggml-cuda.cu
-index 42e2d77..df7649d 100644
+index 42e2d77..7dc8687 100644
 --- a/ggml/src/ggml-cuda/ggml-cuda.cu
 +++ b/ggml/src/ggml-cuda/ggml-cuda.cu
 @@ -92,7 +92,10 @@
@@ -13,7 +13,7 @@ index 42e2d77..df7649d 100644
  #include <vector>
  
  #if !defined(GGML_USE_HIP) && !defined(GGML_USE_MUSA)
-@@ -165,6 +168,125 @@ static bool ggml_cuda_unified_memory_enabled() {
+@@ -165,6 +168,137 @@ static bool ggml_cuda_unified_memory_enabled() {
      return enabled;
  }
  
@@ -38,6 +38,18 @@ index 42e2d77..df7649d 100644
 +    static const bool enabled = ggml_cuda_env_flag("GGML_CUDA_UVM_VERBOSE");
 +    return enabled;
 +}
++
++static bool ggml_cuda_uvm_use_ce() {
++    static const bool enabled = ggml_cuda_uvm_ac_enabled() && ggml_cuda_env_flag("GGML_CUDA_UVM_USE_CE");
++    return enabled;
++}
++
++static size_t ggml_cuda_uvm_ce_cache_bytes() {
++    static const int env_mib = ggml_cuda_env_int("GGML_CUDA_UVM_CE_CACHE_MIB", 640);
++    return env_mib > 0 ? ((size_t) env_mib * 1024ULL * 1024ULL) : 0ULL;
++}
++
++static void ggml_cuda_ce_cache_invalidate(int device);
 +
 +static std::atomic<size_t> g_uvm_weight_vram_used[GGML_CUDA_MAX_DEVICES];
 +static std::atomic<size_t> g_uvm_kv_vram_used[GGML_CUDA_MAX_DEVICES];
@@ -139,7 +151,7 @@ index 42e2d77..df7649d 100644
  static bool ggml_cuda_pinned_memory_disabled() {
      static const bool disabled = ggml_cuda_env_flag("GGML_CUDA_NO_PINNED");
      return disabled;
-@@ -206,6 +328,13 @@ static cudaError_t ggml_cuda_device_malloc(void ** ptr, size_t size, int device)
+@@ -206,6 +340,13 @@ static cudaError_t ggml_cuda_device_malloc(void ** ptr, size_t size, int device)
      cudaError_t err;
      if (ggml_cuda_unified_memory_enabled()) {
          err = cudaMallocManaged(ptr, size);
@@ -153,7 +165,7 @@ index 42e2d77..df7649d 100644
  #if defined(GGML_USE_HIP)
          if (err == hipSuccess) {
              // hipMemAdviseSetCoarseGrain is an optional performance hint;
-@@ -1033,13 +1162,28 @@ struct ggml_backend_cuda_buffer_context {
+@@ -1033,13 +1174,31 @@ struct ggml_backend_cuda_buffer_context {
      int device;
      void * dev_ptr = nullptr;
      std::string name;
@@ -176,6 +188,9 @@ index 42e2d77..df7649d 100644
      }
  
      ~ggml_backend_cuda_buffer_context() {
++        if (has_cold_tensors) {
++            ggml_cuda_ce_cache_invalidate(device);
++        }
 +        if (hot_weight_vram_bytes > 0 && device >= 0 && device < GGML_CUDA_MAX_DEVICES) {
 +            g_uvm_weight_vram_used[device].fetch_sub(hot_weight_vram_bytes);
 +        }
@@ -185,7 +200,7 @@ index 42e2d77..df7649d 100644
          CUDA_CHECK(cudaFree(dev_ptr));
      }
  };
-@@ -1066,15 +1210,98 @@ static enum ggml_status ggml_backend_cuda_buffer_init_tensor(ggml_backend_buffer
+@@ -1066,15 +1225,98 @@ static enum ggml_status ggml_backend_cuda_buffer_init_tensor(ggml_backend_buffer
          return GGML_STATUS_SUCCESS;
      }
  
@@ -290,7 +305,7 @@ index 42e2d77..df7649d 100644
          }
      }
      return GGML_STATUS_SUCCESS;
-@@ -1091,8 +1318,60 @@ static void ggml_backend_cuda_buffer_memset_tensor(ggml_backend_buffer_t buffer,
+@@ -1091,8 +1333,60 @@ static void ggml_backend_cuda_buffer_memset_tensor(ggml_backend_buffer_t buffer,
  static void ggml_backend_cuda_buffer_set_tensor(ggml_backend_buffer_t buffer, ggml_tensor * tensor, const void * data, size_t offset, size_t size) {
      ggml_backend_cuda_buffer_context * ctx = (ggml_backend_cuda_buffer_context *) buffer->context;
  
@@ -351,7 +366,7 @@ index 42e2d77..df7649d 100644
      CUDA_CHECK(cudaStreamSynchronize(cudaStreamPerThread));
  }
  
-@@ -1129,6 +1408,86 @@ static void ggml_backend_cuda_buffer_set_tensor_n(ggml_backend_buffer_t buffer,
+@@ -1129,6 +1423,86 @@ static void ggml_backend_cuda_buffer_set_tensor_n(ggml_backend_buffer_t buffer,
  
      ggml_cuda_set_device(ctx->device);
  
@@ -438,7 +453,7 @@ index 42e2d77..df7649d 100644
      if (!ggml_cuda_pinned_memory_disabled() &&
              ggml_cuda_set_tensor_n(ctx->device, tensors, data, offsets, sizes, n_tensors)) {
          return;
-@@ -1251,6 +1610,32 @@ static void ggml_backend_cuda_buffer_clear(ggml_backend_buffer_t buffer, uint8_t
+@@ -1251,6 +1625,32 @@ static void ggml_backend_cuda_buffer_clear(ggml_backend_buffer_t buffer, uint8_t
      ggml_backend_cuda_buffer_context * ctx = (ggml_backend_cuda_buffer_context *)buffer->context;
  
      ggml_cuda_set_device(ctx->device);
@@ -471,7 +486,7 @@ index 42e2d77..df7649d 100644
      CUDA_CHECK(cudaMemsetAsync(ctx->dev_ptr, value, buffer->size, cudaStreamPerThread));
      CUDA_CHECK(cudaStreamSynchronize(cudaStreamPerThread));
  }
-@@ -1302,7 +1687,7 @@ static ggml_backend_buffer_t ggml_backend_cuda_buffer_type_alloc_buffer(ggml_bac
+@@ -1302,7 +1702,7 @@ static ggml_backend_buffer_t ggml_backend_cuda_buffer_type_alloc_buffer(ggml_bac
          return nullptr;
      }
  
@@ -480,3 +495,324 @@ index 42e2d77..df7649d 100644
  
      return ggml_backend_buffer_init(buft, ggml_backend_cuda_buffer_interface, ctx, size);
  }
+@@ -2301,6 +2701,291 @@ static bool ggml_cuda_mul_mat(ggml_backend_cuda_context & ctx, const ggml_tensor
+     return false;
+ }
+ 
++#if !defined(GGML_USE_HIP) && !defined(GGML_USE_MUSA)
++struct ggml_cuda_ce_key {
++    const void * src0_data;
++    int32_t      expert_id;
++    bool operator==(const ggml_cuda_ce_key & o) const {
++        return src0_data == o.src0_data && expert_id == o.expert_id;
++    }
++};
++
++struct ggml_cuda_ce_key_hash {
++    size_t operator()(const ggml_cuda_ce_key & k) const {
++        size_t h = reinterpret_cast<uintptr_t>(k.src0_data);
++        h ^= (static_cast<size_t>(static_cast<uint32_t>(k.expert_id)) + 0x9e3779b97f4a7c15ULL + (h << 6) + (h >> 2));
++        return h;
++    }
++};
++
++// Dedicated Async Copy Engine (CE) + GDDR6 VRAM Expert LRU Cache for cold UVM MoE tensors.
++// Replaces SM zero-copy PCIe loads with contiguous Copy Engine DMA transfers (cudaMemcpyAsync)
++// into a local GDDR6 LRU cache so SMs execute strictly at local VRAM bandwidth.
++struct ggml_cuda_ce_expert_cache {
++    std::mutex   mu;
++    int          device       = -1;
++    bool         initialized  = false;
++    bool         failed       = false;
++    char       * vram_base    = nullptr;
++    size_t       slot_stride  = 2ULL * 1024ULL * 1024ULL; // 2 MiB per slot (covers gate_up & down experts)
++    int32_t      n_slots      = 0;
++
++    cudaStream_t ce_stream    = nullptr;
++    cudaEvent_t  ev_ids_ready = nullptr;
++    cudaEvent_t  ev_ce_done   = nullptr;
++
++    char       * h_ids_buf    = nullptr;
++    char       * h_remap_buf  = nullptr;
++    char       * d_remap_buf  = nullptr;
++    size_t       ids_buf_cap  = 0;
++
++    uint64_t     epoch        = 1;
++    std::vector<ggml_cuda_ce_key> slot_key;
++    std::vector<uint64_t>         slot_last_used;
++    std::vector<uint64_t>         slot_pin_epoch;
++    std::unordered_map<ggml_cuda_ce_key, int32_t, ggml_cuda_ce_key_hash> map;
++
++    uint64_t     stat_hits    = 0;
++    uint64_t     stat_misses  = 0;
++    uint64_t     stat_bytes   = 0;
++
++    ~ggml_cuda_ce_expert_cache() {
++        if (stat_hits + stat_misses > 0 && ggml_cuda_uvm_verbose()) {
++            const double hit_pct = 100.0 * (double) stat_hits / (double) (stat_hits + stat_misses);
++            std::fprintf(stderr, "[uvm-ce] device %d stats: slots=%d (%.1f MiB), hits=%llu, misses=%llu (hit_rate=%.1f%%), CE_DMA=%.2f GiB\n",
++                         device, n_slots, (n_slots * slot_stride) / 1048576.0,
++                         (unsigned long long) stat_hits, (unsigned long long) stat_misses,
++                         hit_pct, stat_bytes / (1024.0 * 1024.0 * 1024.0));
++        }
++    }
++
++    void invalidate() {
++        std::lock_guard<std::mutex> lock(mu);
++        map.clear();
++        for (int32_t s = 0; s < n_slots; ++s) {
++            slot_key[s]       = { nullptr, -1 };
++            slot_last_used[s] = 0;
++            slot_pin_epoch[s] = 0;
++        }
++    }
++
++    bool ensure_init(int dev, size_t min_slot_bytes) {
++        if (initialized) {
++            return !failed && min_slot_bytes <= slot_stride;
++        }
++        initialized = true;
++        device = dev;
++        ggml_cuda_set_device(dev);
++
++        slot_stride = std::max<size_t>(2ULL * 1024ULL * 1024ULL, ((min_slot_bytes + 255ULL) & ~255ULL));
++
++        size_t req_bytes = ggml_cuda_uvm_ce_cache_bytes();
++        size_t free_b = 0, total_b = 0;
++        const size_t min_free = ggml_cuda_uvm_min_free_vram_bytes();
++        if (cudaMemGetInfo(&free_b, &total_b) == cudaSuccess) {
++            const size_t safe_avail = (free_b > min_free) ? (free_b - min_free) : 0;
++            if (req_bytes > safe_avail) {
++                req_bytes = safe_avail;
++            }
++        }
++        n_slots = static_cast<int32_t>(req_bytes / slot_stride);
++        if (n_slots < 16) {
++            failed = true;
++            std::fprintf(stderr, "[uvm-ce] disabled on device %d: insufficient free VRAM for CE cache (avail=%.1f MiB, min_free=%.1f MiB)\n",
++                         dev, free_b / 1048576.0, min_free / 1048576.0);
++            return false;
++        }
++
++        const size_t alloc_bytes = static_cast<size_t>(n_slots) * slot_stride;
++        if (cudaMalloc((void **) &vram_base, alloc_bytes) != cudaSuccess) {
++            (void) cudaGetLastError();
++            failed = true;
++            return false;
++        }
++        CUDA_CHECK(cudaStreamCreateWithFlags(&ce_stream, cudaStreamNonBlocking));
++        CUDA_CHECK(cudaEventCreateWithFlags(&ev_ids_ready, cudaEventDisableTiming));
++        CUDA_CHECK(cudaEventCreateWithFlags(&ev_ce_done,   cudaEventDisableTiming));
++
++        slot_key.assign(n_slots, { nullptr, -1 });
++        slot_last_used.assign(n_slots, 0);
++        slot_pin_epoch.assign(n_slots, 0);
++        map.reserve(static_cast<size_t>(n_slots) * 2);
++
++        if (ggml_cuda_uvm_verbose()) {
++            size_t f2 = 0, t2 = 0;
++            (void) cudaMemGetInfo(&f2, &t2);
++            std::fprintf(stderr, "[uvm-ce] initialized Async Copy Engine LRU cache on device %d: %d slots x %.2f MiB = %.1f MiB (free VRAM=%.1f / %.1f MiB)\n",
++                         dev, n_slots, slot_stride / 1048576.0, alloc_bytes / 1048576.0, f2 / 1048576.0, t2 / 1048576.0);
++        }
++        return true;
++    }
++
++    bool ensure_ids_buf(size_t bytes) {
++        if (bytes <= ids_buf_cap) {
++            return true;
++        }
++        if (h_ids_buf)   { CUDA_CHECK(cudaFreeHost(h_ids_buf));   h_ids_buf   = nullptr; }
++        if (h_remap_buf) { CUDA_CHECK(cudaFreeHost(h_remap_buf)); h_remap_buf = nullptr; }
++        if (d_remap_buf) { CUDA_CHECK(cudaFree(d_remap_buf));     d_remap_buf = nullptr; }
++        const size_t new_cap = std::max<size_t>(65536ULL, (bytes + 4095ULL) & ~4095ULL);
++        CUDA_CHECK(cudaMallocHost((void **) &h_ids_buf,   new_cap));
++        CUDA_CHECK(cudaMallocHost((void **) &h_remap_buf, new_cap));
++        CUDA_CHECK(cudaMalloc((void **) &d_remap_buf,     new_cap));
++        ids_buf_cap = new_cap;
++        return true;
++    }
++
++    bool stage(ggml_backend_cuda_context & ctx, const ggml_tensor * src0, const ggml_tensor * ids,
++               ggml_tensor & staged_src0, ggml_tensor & remapped_ids) {
++        const size_t expert_bytes = src0->nb[2];
++        const size_t ids_bytes    = ggml_nbytes(ids);
++        if (ids->type != GGML_TYPE_I32 || expert_bytes == 0 || ids_bytes == 0) {
++            return false;
++        }
++
++        std::lock_guard<std::mutex> lock(mu);
++        if (!ensure_init(ctx.device, expert_bytes)) {
++            return false;
++        }
++        ensure_ids_buf(ids_bytes);
++
++        cudaStream_t compute_stream = ctx.stream();
++        // Wait for compute_stream to finish producing `ids`, then read `ids` on the async CE stream.
++        CUDA_CHECK(cudaEventRecord(ev_ids_ready, compute_stream));
++        CUDA_CHECK(cudaStreamWaitEvent(ce_stream, ev_ids_ready, 0));
++        CUDA_CHECK(cudaMemcpyAsync(h_ids_buf, ids->data, ids_bytes, cudaMemcpyDeviceToHost, ce_stream));
++        CUDA_CHECK(cudaStreamSynchronize(ce_stream));
++
++        const int64_t n_expert_used = ids->ne[0];
++        const int64_t n_tokens      = ids->ne[1];
++        std::memcpy(h_remap_buf, h_ids_buf, ids_bytes);
++
++        // Pass 1: collect unique experts in this call and pin any already-cached slots for this epoch.
++        const uint64_t cur_epoch = ++epoch;
++        std::vector<int32_t> unique_misses;
++        unique_misses.reserve(16);
++        std::unordered_set<int32_t> seen_experts;
++        seen_experts.reserve(32);
++
++        for (int64_t i1 = 0; i1 < n_tokens; ++i1) {
++            for (int64_t i0 = 0; i0 < n_expert_used; ++i0) {
++                const size_t off = (size_t) i1 * ids->nb[1] + (size_t) i0 * ids->nb[0];
++                const int32_t e = *reinterpret_cast<const int32_t *>(h_ids_buf + off);
++                if (e < 0) {
++                    continue;
++                }
++                if (!seen_experts.insert(e).second) {
++                    continue;
++                }
++                const ggml_cuda_ce_key k { src0->data, e };
++                auto it = map.find(k);
++                if (it != map.end()) {
++                    const int32_t s = it->second;
++                    slot_pin_epoch[s] = cur_epoch;
++                    slot_last_used[s] = cur_epoch;
++                } else {
++                    unique_misses.push_back(e);
++                }
++            }
++        }
++
++        if ((int32_t) seen_experts.size() > n_slots) {
++            // More unique experts in a single prefill ubatch than cache slots; fall back safely.
++            return false;
++        }
++
++        // Pass 2: allocate LRU victim slots for misses and enqueue Async Copy Engine (CE) DMA transfers.
++        for (const int32_t e : unique_misses) {
++            int32_t victim = -1;
++            uint64_t best_lru = UINT64_MAX;
++            for (int32_t s = 0; s < n_slots; ++s) {
++                if (slot_pin_epoch[s] == cur_epoch) {
++                    continue;
++                }
++                if (slot_key[s].src0_data == nullptr) {
++                    victim = s;
++                    break;
++                }
++                if (slot_last_used[s] < best_lru) {
++                    best_lru = slot_last_used[s];
++                    victim = s;
++                }
++            }
++            if (victim < 0) {
++                return false;
++            }
++            if (slot_key[victim].src0_data != nullptr) {
++                map.erase(slot_key[victim]);
++            }
++            const ggml_cuda_ce_key k { src0->data, e };
++            slot_key[victim]       = k;
++            slot_pin_epoch[victim] = cur_epoch;
++            slot_last_used[victim] = cur_epoch;
++            map.emplace(k, victim);
++
++            const char * src_ptr = reinterpret_cast<const char *>(src0->data) + (size_t) e * expert_bytes;
++            char       * dst_ptr = vram_base + (size_t) victim * slot_stride;
++            // Hardware DMA Copy Engine transfer (Host UVM -> Local GDDR6 VRAM) on dedicated ce_stream
++            CUDA_CHECK(cudaMemcpyAsync(dst_ptr, src_ptr, expert_bytes, cudaMemcpyDefault, ce_stream));
++            stat_bytes += expert_bytes;
++        }
++
++        stat_misses += unique_misses.size();
++        stat_hits   += (seen_experts.size() - unique_misses.size());
++
++        // Pass 3: rewrite expert IDs to local GDDR6 VRAM cache slot indices.
++        for (int64_t i1 = 0; i1 < n_tokens; ++i1) {
++            for (int64_t i0 = 0; i0 < n_expert_used; ++i0) {
++                const size_t off = (size_t) i1 * ids->nb[1] + (size_t) i0 * ids->nb[0];
++                const int32_t e = *reinterpret_cast<const int32_t *>(h_ids_buf + off);
++                if (e < 0) {
++                    continue;
++                }
++                const ggml_cuda_ce_key k { src0->data, e };
++                *reinterpret_cast<int32_t *>(h_remap_buf + off) = map.at(k);
++            }
++        }
++
++        CUDA_CHECK(cudaMemcpyAsync(d_remap_buf, h_remap_buf, ids_bytes, cudaMemcpyHostToDevice, ce_stream));
++        CUDA_CHECK(cudaEventRecord(ev_ce_done, ce_stream));
++        CUDA_CHECK(cudaStreamWaitEvent(compute_stream, ev_ce_done, 0));
++
++        staged_src0       = *src0;
++        staged_src0.data  = vram_base;
++        staged_src0.ne[2] = n_slots;
++        staged_src0.nb[2] = slot_stride;
++        staged_src0.nb[3] = (size_t) n_slots * slot_stride;
++
++        remapped_ids      = *ids;
++        remapped_ids.data = d_remap_buf;
++        return true;
++    }
++};
++
++static ggml_cuda_ce_expert_cache g_cuda_ce_caches[GGML_CUDA_MAX_DEVICES];
++
++static void ggml_cuda_ce_cache_invalidate(int device) {
++    if (device >= 0 && device < GGML_CUDA_MAX_DEVICES) {
++        g_cuda_ce_caches[device].invalidate();
++    }
++}
++
++static bool ggml_cuda_tensor_is_cold_uvm(const ggml_tensor * t) {
++    if (t == nullptr) {
++        return false;
++    }
++    const ggml_tensor * base = t->view_src ? t->view_src : t;
++    if (base->buffer == nullptr || !ggml_backend_buffer_is_cuda(base->buffer)) {
++        return false;
++    }
++    auto * bctx = (ggml_backend_cuda_buffer_context *) base->buffer->context;
++    return bctx != nullptr && bctx->is_managed && bctx->cold_tensors.count(base) > 0;
++}
++#else
++static void ggml_cuda_ce_cache_invalidate(int device) { GGML_UNUSED(device); }
++static bool ggml_cuda_tensor_is_cold_uvm(const ggml_tensor * t) { GGML_UNUSED(t); return false; }
++#endif
++
+ // returns true when ggml_cuda_mul_mat_id takes the fallback path that requires stream synchronization
+ // [TAG_MUL_MAT_ID_CUDA_GRAPHS]
+ static bool ggml_cuda_mul_mat_id_needs_sync(const ggml_tensor * dst, const int cc) {
+@@ -2308,6 +2993,10 @@ static bool ggml_cuda_mul_mat_id_needs_sync(const ggml_tensor * dst, const int c
+     const ggml_tensor * src1 = dst->src[1];
+     const int warp_size = ggml_cuda_info().devices[ggml_cuda_get_device()].warp_size;
+ 
++    if (ggml_cuda_uvm_use_ce() && ggml_cuda_tensor_is_cold_uvm(src0)) {
++        return true;
++    }
++
+     if ((src1->type != GGML_TYPE_F32 && src1->type != GGML_TYPE_BF16) || dst->type != GGML_TYPE_F32) {
+         return true;
+     }
+@@ -2346,6 +3035,17 @@ static bool ggml_cuda_mul_mat_id(ggml_backend_cuda_context & ctx, ggml_tensor *
+     GGML_ASSERT(src1->type == GGML_TYPE_F32 || src1->type == GGML_TYPE_BF16);
+     GGML_ASSERT(dst->type  == GGML_TYPE_F32);
+ 
++#if !defined(GGML_USE_HIP) && !defined(GGML_USE_MUSA)
++    ggml_tensor ce_staged_src0;
++    ggml_tensor ce_remapped_ids;
++    if (ggml_cuda_uvm_use_ce() && ggml_cuda_tensor_is_cold_uvm(src0)) {
++        if (g_cuda_ce_caches[ctx.device].stage(ctx, src0, ids, ce_staged_src0, ce_remapped_ids)) {
++            src0 = &ce_staged_src0;
++            ids  = &ce_remapped_ids;
++        }
++    }
++#endif
++
+     GGML_TENSOR_BINARY_OP_LOCALS
+ 
+     const int cc        = ggml_cuda_info().devices[ggml_cuda_get_device()].cc;
