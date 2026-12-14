@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 400" width="1000" height="400" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 420" width="1100" height="420" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif">
   <defs>
     <linearGradient id="smBar" x1="0" y1="0" x2="0" y2="1">
       <stop offset="0%" stop-color="#8cd600"/>
@@ -8,93 +8,125 @@
       <stop offset="0%" stop-color="#b8ff38"/>
       <stop offset="100%" stop-color="#6cab00"/>
     </linearGradient>
+    <linearGradient id="hybBar" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#6cb6ff"/>
+      <stop offset="100%" stop-color="#316dca"/>
+    </linearGradient>
     <linearGradient id="pwrBar2" x1="0" y1="0" x2="0" y2="1">
       <stop offset="0%" stop-color="#ffa657"/>
       <stop offset="100%" stop-color="#d15704"/>
     </linearGradient>
   </defs>
 
-  <rect x="0" y="0" width="1000" height="400" rx="12" fill="#0d1117" stroke="#30363d" stroke-width="1.5"/>
-  <text x="500" y="32" text-anchor="middle" fill="#f0f6fc" font-size="17" font-weight="700">65s+ Sustained Multi-Domain MoE Benchmark (MMLU-Pro + HumanEval + GSM8K)</text>
-  <text x="500" y="52" text-anchor="middle" fill="#8b949e" font-size="12">100% GPU (-ngl 99, -c 16384) · Interleaved Domains to Exercise All 128 MoE Experts · Peak Temp 55–57°C</text>
+  <rect x="0" y="0" width="1100" height="420" rx="12" fill="#0d1117" stroke="#30363d" stroke-width="1.5"/>
+  <text x="550" y="32" text-anchor="middle" fill="#f0f6fc" font-size="17" font-weight="700">65s+ Sustained Multi-Domain MoE Benchmark (MMLU-Pro + HumanEval + GSM8K, -c 16384)</text>
+  <text x="550" y="51" text-anchor="middle" fill="#8b949e" font-size="12">Interleaved Public Prompts Across 6–12 Domains · Decode (tok/s), Prefill (tok/s), and Sustained GPU Power (W)</text>
 
-  <!-- Panel 1: Avg Decode (max=30) -->
-  <text x="180" y="86" text-anchor="middle" fill="#e6edf3" font-size="13" font-weight="700">Sustained Decode (tok/s)</text>
+  <!-- Legend -->
+  <rect x="200" y="63" width="11" height="11" rx="2" fill="url(#smBar)"/>
+  <text x="216" y="72" fill="#c9d1d9" font-size="11">100% GPU — UVM SM</text>
+  <rect x="370" y="63" width="11" height="11" rx="2" fill="url(#ceBar)"/>
+  <text x="386" y="72" fill="#d2ff72" font-size="11" font-weight="600">100% GPU — UVM Async CE + LRU</text>
+  <rect x="595" y="63" width="11" height="11" rx="2" fill="url(#hybBar)"/>
+  <text x="611" y="72" fill="#79c0ff" font-size="11">Hybrid Selective -ot (10/12 GPU + CPU)</text>
+  <rect x="845" y="63" width="11" height="11" rx="2" fill="url(#pwrBar2)"/>
+  <text x="861" y="72" fill="#ffa657" font-size="11">Sustained GPU Power (W)</text>
+
+  <!-- ================= PANEL 1: DECODE (max=36) ================= -->
+  <text x="195" y="100" text-anchor="middle" fill="#e6edf3" font-size="13" font-weight="700">Sustained Decode (tok/s)</text>
   <g stroke="#21262d" stroke-width="1">
-    <line x1="55" y1="280" x2="310" y2="280" stroke="#484f58"/>
-    <line x1="55" y1="220" x2="310" y2="220"/>
-    <line x1="55" y1="160" x2="310" y2="160"/>
-    <line x1="55" y1="100" x2="310" y2="100"/>
+    <line x1="50" y1="295" x2="345" y2="295" stroke="#484f58"/>
+    <line x1="50" y1="235" x2="345" y2="235"/>
+    <line x1="50" y1="175" x2="345" y2="175"/>
+    <line x1="50" y1="115" x2="345" y2="115"/>
   </g>
-  <g fill="#8b949e" font-size="10.5" text-anchor="end">
-    <text x="48" y="284">0</text><text x="48" y="224">10</text><text x="48" y="164">20</text><text x="48" y="104">30</text>
+  <g fill="#8b949e" font-size="10" text-anchor="end">
+    <text x="43" y="299">0</text><text x="43" y="239">12</text><text x="43" y="179">24</text><text x="43" y="119">36</text>
   </g>
-  <!-- scale=6 px/tok -->
-  <rect x="75"  y="188.5" width="54" height="91.5" rx="4" fill="url(#smBar)"/>
-  <text x="102" y="181" text-anchor="middle" fill="#a3f018" font-size="11.5" font-weight="700">15.25</text>
-  <rect x="155" y="179.2" width="54" height="100.8" rx="4" fill="url(#smBar)"/>
-  <text x="182" y="172" text-anchor="middle" fill="#a3f018" font-size="11.5" font-weight="700">16.80</text>
-  <rect x="235" y="147.3" width="54" height="132.7" rx="4" fill="url(#ceBar)" stroke="#e2ff99" stroke-width="1"/>
-  <text x="262" y="140" text-anchor="middle" fill="#d2ff72" font-size="11.5" font-weight="700">22.11</text>
+  <!-- scale = 180 / 36 = 5.0 px/tok -->
+  <rect x="64"  y="218.8" width="48" height="76.2" rx="4" fill="url(#smBar)"/>
+  <text x="88"  y="212" text-anchor="middle" fill="#a3f018" font-size="11" font-weight="700">15.25</text>
 
-  <g fill="#c9d1d9" font-size="10.5" text-anchor="middle">
-    <text x="102" y="298">UVM Dynamic</text><text x="102" y="311" fill="#8b949e">(SM, 67.2s)</text>
-    <text x="182" y="298">UVM Max-Fit</text><text x="182" y="311" fill="#8b949e">(SM, 70.3s)</text>
-    <text x="262" y="298" fill="#d2ff72" font-weight="700">UVM Async CE</text><text x="262" y="311" fill="#d2ff72">(74.7% hit, 68.6s)</text>
+  <rect x="134" y="211.0" width="48" height="84.0" rx="4" fill="url(#smBar)"/>
+  <text x="158" y="204" text-anchor="middle" fill="#a3f018" font-size="11" font-weight="700">16.80</text>
+
+  <rect x="204" y="184.5" width="48" height="110.5" rx="4" fill="url(#ceBar)" stroke="#e2ff99" stroke-width="1"/>
+  <text x="228" y="177" text-anchor="middle" fill="#d2ff72" font-size="11" font-weight="700">22.11</text>
+
+  <rect x="274" y="139.9" width="48" height="155.1" rx="4" fill="url(#hybBar)"/>
+  <text x="298" y="133" text-anchor="middle" fill="#79c0ff" font-size="11" font-weight="700">31.02</text>
+
+  <g fill="#c9d1d9" font-size="10" text-anchor="middle">
+    <text x="88"  y="312">UVM SM</text><text x="88"  y="324" fill="#8b949e">Dynamic</text>
+    <text x="158" y="312">UVM SM</text><text x="158" y="324" fill="#8b949e">Max-Fit</text>
+    <text x="228" y="312" fill="#d2ff72" font-weight="700">UVM CE</text><text x="228" y="324" fill="#d2ff72">74.7% hit</text>
+    <text x="298" y="312" fill="#79c0ff">Hybrid</text><text x="298" y="324" fill="#8b949e">-ot 10/12</text>
   </g>
 
-  <!-- Panel 2: Avg Prefill (max=240) -->
-  <text x="505" y="86" text-anchor="middle" fill="#e6edf3" font-size="13" font-weight="700">Sustained Prefill (tok/s)</text>
+  <!-- ================= PANEL 2: PREFILL (max=240) ================= -->
+  <text x="555" y="100" text-anchor="middle" fill="#e6edf3" font-size="13" font-weight="700">Sustained Prefill (tok/s)</text>
   <g stroke="#21262d" stroke-width="1">
-    <line x1="380" y1="280" x2="635" y2="280" stroke="#484f58"/>
-    <line x1="380" y1="220" x2="635" y2="220"/>
-    <line x1="380" y1="160" x2="635" y2="160"/>
-    <line x1="380" y1="100" x2="635" y2="100"/>
+    <line x1="410" y1="295" x2="705" y2="295" stroke="#484f58"/>
+    <line x1="410" y1="235" x2="705" y2="235"/>
+    <line x1="410" y1="175" x2="705" y2="175"/>
+    <line x1="410" y1="115" x2="705" y2="115"/>
   </g>
-  <g fill="#8b949e" font-size="10.5" text-anchor="end">
-    <text x="373" y="284">0</text><text x="373" y="224">80</text><text x="373" y="164">160</text><text x="373" y="104">240</text>
+  <g fill="#8b949e" font-size="10" text-anchor="end">
+    <text x="403" y="299">0</text><text x="403" y="239">80</text><text x="403" y="179">160</text><text x="403" y="119">240</text>
   </g>
-  <!-- scale=0.75 px/tok -->
-  <rect x="400" y="202.2" width="54" height="77.8" rx="4" fill="url(#smBar)"/>
-  <text x="427" y="195" text-anchor="middle" fill="#a3f018" font-size="11.5" font-weight="700">103.7</text>
-  <rect x="480" y="180.9" width="54" height="99.1" rx="4" fill="url(#smBar)"/>
-  <text x="507" y="174" text-anchor="middle" fill="#a3f018" font-size="11.5" font-weight="700">132.1</text>
-  <rect x="560" y="130.5" width="54" height="149.5" rx="4" fill="url(#ceBar)" stroke="#e2ff99" stroke-width="1"/>
-  <text x="587" y="123" text-anchor="middle" fill="#d2ff72" font-size="11.5" font-weight="700">199.4</text>
+  <!-- scale = 180 / 240 = 0.75 px/tok -->
+  <rect x="424" y="217.2" width="48" height="77.8" rx="4" fill="url(#smBar)"/>
+  <text x="448" y="210" text-anchor="middle" fill="#a3f018" font-size="11" font-weight="700">103.7</text>
 
-  <g fill="#c9d1d9" font-size="10.5" text-anchor="middle">
-    <text x="427" y="298">UVM Dynamic</text><text x="427" y="311" fill="#8b949e">(SM)</text>
-    <text x="507" y="298">UVM Max-Fit</text><text x="507" y="311" fill="#8b949e">(SM)</text>
-    <text x="587" y="298" fill="#d2ff72" font-weight="700">UVM Async CE</text><text x="587" y="311" fill="#d2ff72">(+51% vs SM)</text>
+  <rect x="494" y="195.9" width="48" height="99.1" rx="4" fill="url(#smBar)"/>
+  <text x="518" y="189" text-anchor="middle" fill="#a3f018" font-size="11" font-weight="700">132.1</text>
+
+  <rect x="564" y="145.5" width="48" height="149.5" rx="4" fill="url(#ceBar)" stroke="#e2ff99" stroke-width="1"/>
+  <text x="588" y="138" text-anchor="middle" fill="#d2ff72" font-size="11" font-weight="700">199.4</text>
+
+  <rect x="634" y="137.1" width="48" height="157.9" rx="4" fill="url(#hybBar)"/>
+  <text x="658" y="130" text-anchor="middle" fill="#79c0ff" font-size="11" font-weight="700">210.5</text>
+
+  <g fill="#c9d1d9" font-size="10" text-anchor="middle">
+    <text x="448" y="312">UVM SM</text><text x="448" y="324" fill="#8b949e">Dynamic</text>
+    <text x="518" y="312">UVM SM</text><text x="518" y="324" fill="#8b949e">Max-Fit</text>
+    <text x="588" y="312" fill="#d2ff72" font-weight="700">UVM CE</text><text x="588" y="324" fill="#d2ff72">74.7% hit</text>
+    <text x="658" y="312" fill="#79c0ff">Hybrid</text><text x="658" y="324" fill="#8b949e">-ot 10/12</text>
   </g>
 
-  <!-- Panel 3: Sustained GPU Power (max=60W) -->
-  <text x="830" y="86" text-anchor="middle" fill="#ffa657" font-size="13" font-weight="700">Sustained GPU Power (W)</text>
+  <!-- ================= PANEL 3: SUSTAINED GPU POWER (max=60W) ================= -->
+  <text x="915" y="100" text-anchor="middle" fill="#ffa657" font-size="13" font-weight="700">Sustained GPU Power (W)</text>
   <g stroke="#21262d" stroke-width="1">
-    <line x1="705" y1="280" x2="960" y2="280" stroke="#484f58"/>
-    <line x1="705" y1="220" x2="960" y2="220"/>
-    <line x1="705" y1="160" x2="960" y2="160"/>
-    <line x1="705" y1="100" x2="960" y2="100"/>
+    <line x1="770" y1="295" x2="1065" y2="295" stroke="#484f58"/>
+    <line x1="770" y1="235" x2="1065" y2="235"/>
+    <line x1="770" y1="175" x2="1065" y2="175"/>
+    <line x1="770" y1="115" x2="1065" y2="115"/>
   </g>
-  <g fill="#8b949e" font-size="10.5" text-anchor="end">
-    <text x="698" y="284">0</text><text x="698" y="224">20</text><text x="698" y="164">40</text><text x="698" y="104">60W</text>
+  <g fill="#8b949e" font-size="10" text-anchor="end">
+    <text x="763" y="299">0</text><text x="763" y="239">20</text><text x="763" y="179">40</text><text x="763" y="119">60W</text>
   </g>
-  <!-- scale=3.0 px/W -->
-  <rect x="725" y="181.9" width="54" height="98.1" rx="4" fill="url(#pwrBar2)"/>
-  <text x="752" y="175" text-anchor="middle" fill="#ffa657" font-size="11.5" font-weight="700">32.7W</text>
-  <rect x="805" y="169.6" width="54" height="110.4" rx="4" fill="url(#pwrBar2)"/>
-  <text x="832" y="163" text-anchor="middle" fill="#ffa657" font-size="11.5" font-weight="700">36.8W</text>
-  <rect x="885" y="153.4" width="54" height="126.6" rx="4" fill="url(#pwrBar2)" stroke="#ffd2a6" stroke-width="1"/>
-  <text x="912" y="146" text-anchor="middle" fill="#ffd2a6" font-size="11.5" font-weight="700">42.2W</text>
+  <!-- scale = 180 / 60 = 3.0 px/W -->
+  <rect x="784" y="196.9" width="48" height="98.1" rx="4" fill="url(#pwrBar2)"/>
+  <text x="808" y="190" text-anchor="middle" fill="#ffa657" font-size="11" font-weight="700">32.7W</text>
 
-  <g fill="#c9d1d9" font-size="10.5" text-anchor="middle">
-    <text x="752" y="298">UVM Dynamic</text><text x="752" y="311" fill="#8b949e">(SM)</text>
-    <text x="832" y="298">UVM Max-Fit</text><text x="832" y="311" fill="#8b949e">(SM)</text>
-    <text x="912" y="298" fill="#d2ff72" font-weight="700">UVM Async CE</text><text x="912" y="311" fill="#ffa657">(567M free)</text>
+  <rect x="854" y="184.6" width="48" height="110.4" rx="4" fill="url(#pwrBar2)"/>
+  <text x="878" y="178" text-anchor="middle" fill="#ffa657" font-size="11" font-weight="700">36.8W</text>
+
+  <rect x="924" y="168.4" width="48" height="126.6" rx="4" fill="url(#pwrBar2)" stroke="#ffd2a6" stroke-width="1"/>
+  <text x="948" y="161" text-anchor="middle" fill="#ffd2a6" font-size="11" font-weight="700">42.2W</text>
+
+  <rect x="994" y="154.3" width="48" height="140.7" rx="4" fill="url(#pwrBar2)"/>
+  <text x="1018" y="147" text-anchor="middle" fill="#ffa657" font-size="11" font-weight="700">46.9W</text>
+
+  <g fill="#c9d1d9" font-size="10" text-anchor="middle">
+    <text x="808"  y="312">UVM SM</text><text x="808"  y="324" fill="#8b949e">56°C</text>
+    <text x="878"  y="312">UVM SM</text><text x="878"  y="324" fill="#8b949e">55°C</text>
+    <text x="948"  y="312" fill="#d2ff72" font-weight="700">UVM CE</text><text x="948"  y="324" fill="#d2ff72">57°C (0% CPU)</text>
+    <text x="1018" y="312" fill="#79c0ff">Hybrid</text><text x="1018" y="324" fill="#8b949e">61°C (+CPU)</text>
   </g>
 
   <!-- Footer -->
-  <rect x="55" y="336" width="905" height="46" rx="6" fill="#161b22" stroke="#30363d" stroke-width="1"/>
-  <text x="507" y="355" text-anchor="middle" fill="#d2ff72" font-size="12" font-weight="700">Async Copy Engine (CE) + 640 MiB LRU Cache: 74.7% hit rate (206,100 hits / 69,802 misses, 106.0 GiB CE DMA) over 68.6s across 9 domains</text>
-  <text x="507" y="372" text-anchor="middle" fill="#8b949e" font-size="11">+31.6% sustained decode (22.11 vs 16.80 tok/s) &amp; +50.9% sustained prefill (199.4 vs 132.1 tok/s) vs SM Zero-Copy · Zero VRAM drift</text>
+  <rect x="50" y="348" width="1015" height="52" rx="6" fill="#161b22" stroke="#30363d" stroke-width="1"/>
+  <text x="557" y="368" text-anchor="middle" fill="#e6edf3" font-size="12" font-weight="700">Sustained Verdict (-c 16384): Hybrid -ot leads decode (31.02 vs 22.11 tok/s, DDR5 ~65 GB/s vs PCIe 4.0 x8 ~12.5 GB/s)</text>
+  <text x="557" y="387" text-anchor="middle" fill="#d2ff72" font-size="11.2">UVM Async CE + LRU nearly matches Hybrid prefill (199.4 vs 210.5 tok/s; 308.6 vs 309.6 on 453t History), beats Hybrid on pp512 (548 vs 529), uses 0% CPU &amp; runs 32K ctx cleanly</text>
 </svg>

@@ -24,13 +24,17 @@ Continuous 65s+ runs cycling interleaved prompts from **MMLU-Pro** (all 14 subje
 
 ![65s+ Sustained Multi-Domain MoE Benchmark](assets/sustained_moe_bench.svg)
 
-| Configuration (100% GPU, `-c 16384`) | Duration | Domains / Reqs | Avg Prefill | Avg Decode | Sustained Power | Peak VRAM (Min Free) |
-| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| **UVM Dynamic AC (SM Zero-Copy)** | 67.2 s | 6 domains / 6 reqs | 103.7 tok/s | 15.25 tok/s | 32.7 W | 6,444 / 8,188 MiB (1,445 MiB) |
-| **UVM Max-Fit 14/24 (SM Zero-Copy)** | 70.3 s | 7 domains / 7 reqs | 132.1 tok/s | 16.80 tok/s | 36.8 W | 7,338 / 8,188 MiB (551 MiB) |
-| **UVM Async CE + 640M LRU (`USE_CE=1`)** | **68.6 s** | **9 domains / 9 reqs** | **199.4 tok/s** | **22.11 tok/s** *(74.7% hit)* | **42.2 W** | **7,322 / 8,188 MiB (567 MiB)** |
+| Configuration (`-c 16384`) | Backend | Duration | Domains / Reqs | Avg Prefill | Avg Decode | Sustained GPU Power | Peak VRAM (Min Free) |
+| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| **UVM Dynamic AC (SM Zero-Copy)** | 100% GPU | 67.2 s | 6 domains / 6 reqs | 103.7 tok/s | 15.25 tok/s | 32.7 W (56 °C) | 6,444 / 8,188 MiB (1,445 MiB) |
+| **UVM Max-Fit 14/24 (SM Zero-Copy)** | 100% GPU | 70.3 s | 7 domains / 7 reqs | 132.1 tok/s | 16.80 tok/s | 36.8 W (55 °C) | 7,338 / 8,188 MiB (551 MiB) |
+| **UVM Async CE + 640M LRU (`USE_CE=1`)** | **100% GPU** | **68.6 s** | **9 domains / 9 reqs** | **199.4 tok/s** | **22.11 tok/s** *(74.7% hit)* | **42.2 W (57 °C)** | **7,322 / 8,188 MiB (567 MiB)** |
+| **Hybrid Selective `-ot` (10/12 looped)** | GPU + CPU | 68.3 s | 12 domains / 12 reqs | **210.5 tok/s** | **31.02 tok/s** | 46.9 W (61 °C, +CPU) | 7,220 / 8,188 MiB (669 MiB) |
 
-* Switching cold expert transfers from **SM zero-copy → Async Copy Engine (`ce_stream`) + GDDR6 LRU Cache** achieved a **74.7% hit rate** (`206,100` hits / `69,802` misses, `106.0 GiB` transferred via CE DMA), boosting sustained decode by **+31.6%** and sustained prefill by **+50.9%**, while raising `llama-bench` prefill to **548.0 tok/s** (faster than hybrid `-ot CPU`).
+* **UVM + Async CE vs Hybrid Selective `-ot`:**
+  * **Prefill:** UVM + Async CE **beats** Hybrid `-ot` on `pp512` (**548.0 vs 528.6 tok/s**, +3.7%) and nearly matches it on 65s+ sustained mixed-length prompts (**199.4 vs 210.5 tok/s** avg; **308.6 vs 309.6 tok/s** on the 453-token History prompt) using **0% CPU compute**.
+  * **Decode:** Hybrid `-ot` is still faster on decode (**35.67 vs 24.42 tok/s** on `tg128`; **31.02 vs 22.11 tok/s** sustained) because the Ryzen 7840HS reads cold outer experts from local dual-channel DDR5 (~65 GB/s) vs the RTX 4060's PCIe 4.0 x8 link (~12.5 GB/s) on the 25.3% CE cache misses.
+  * **Context scaling:** At `-c 16384`, Hybrid `-ot` had to drop from 12/12 to 10/12 looped layers to fit 8 GB VRAM, whereas UVM + Async CE kept all **12/12 looped layers** in VRAM and scales cleanly to **32K context** (`1,329 MiB` free VRAM).
 
 ---
 

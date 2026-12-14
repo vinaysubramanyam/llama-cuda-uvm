@@ -182,6 +182,8 @@ def main():
     ap.add_argument("--max-tokens", type=int, default=160)
     ap.add_argument("--cache", default="/tmp/sustained_moe_prompts.json")
     ap.add_argument("--out", required=True)
+    ap.add_argument("--ot", default="", help="Optional -ot override-tensor pattern for hybrid CPU offload")
+    ap.add_argument("--threads", type=int, default=8)
     args = ap.parse_args()
 
     prompts = load_or_fetch_prompts(args.cache)
@@ -193,8 +195,11 @@ def main():
         "-m", args.model,
         "-ngl", "99",
         "-c", str(args.ctx),
+        "-t", str(args.threads),
         "--port", str(args.port),
     ]
+    if args.ot:
+        srv_cmd += ["-ot", args.ot]
     srv_log = open(f"/tmp/srv_{args.port}.log", "w")
     proc = subprocess.Popen(srv_cmd, stdout=srv_log, stderr=subprocess.STDOUT)
 
