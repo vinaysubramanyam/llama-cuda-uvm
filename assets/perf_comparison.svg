@@ -1,12 +1,16 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 480" width="1120" height="480" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1160 485" width="1160" height="485" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif">
   <defs>
     <linearGradient id="gpuBar" x1="0" y1="0" x2="0" y2="1">
       <stop offset="0%" stop-color="#8cd600"/>
       <stop offset="100%" stop-color="#5e9600"/>
     </linearGradient>
     <linearGradient id="gpuCe" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0%" stop-color="#b8ff38"/>
-      <stop offset="100%" stop-color="#6cab00"/>
+      <stop offset="0%" stop-color="#a6ee26"/>
+      <stop offset="100%" stop-color="#649e00"/>
+    </linearGradient>
+    <linearGradient id="gpuCe2" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#d2ff57"/>
+      <stop offset="100%" stop-color="#76b900"/>
     </linearGradient>
     <linearGradient id="hybridBar" x1="0" y1="0" x2="0" y2="1">
       <stop offset="0%" stop-color="#6cb6ff"/>
@@ -18,138 +22,144 @@
     </linearGradient>
   </defs>
 
-  <!-- Card background -->
-  <rect x="0" y="0" width="1120" height="480" rx="12" fill="#0d1117" stroke="#30363d" stroke-width="1.5"/>
-
-  <!-- Header -->
-  <text x="560" y="34" text-anchor="middle" fill="#f0f6fc" font-size="18" font-weight="700">Inkling 2 Mini (26B Looped MoE, IQ3_XXS) — RTX 4060 Laptop 8 GB (70W TGP)</text>
-  <text x="560" y="54" text-anchor="middle" fill="#8b949e" font-size="12.5">Decode (tok/s), Prefill (tok/s), and Active GPU Power (W) by Offloading Technique</text>
+  <rect x="0" y="0" width="1160" height="485" rx="12" fill="#0d1117" stroke="#30363d" stroke-width="1.5"/>
+  <text x="580" y="34" text-anchor="middle" fill="#f0f6fc" font-size="18" font-weight="700">Inkling 2 Mini (26B Looped MoE, IQ3_XXS) — RTX 4060 Laptop 8 GB (70W TGP)</text>
+  <text x="580" y="54" text-anchor="middle" fill="#8b949e" font-size="12.5">Decode (tok/s), Prefill (tok/s), and Active GPU Power (W) Across Offloading Techniques</text>
 
   <!-- Legend -->
-  <rect x="195" y="67" width="12" height="12" rx="2" fill="url(#gpuBar)"/>
-  <text x="213" y="77" fill="#c9d1d9" font-size="11.5">100% GPU — UVM SM Zero-Copy</text>
-  <rect x="415" y="67" width="12" height="12" rx="2" fill="url(#gpuCe)"/>
-  <text x="433" y="77" fill="#d2ff72" font-size="11.5" font-weight="600">100% GPU — UVM Async CE + LRU</text>
-  <rect x="650" y="67" width="12" height="12" rx="2" fill="url(#hybridBar)"/>
-  <text x="668" y="77" fill="#c9d1d9" font-size="11.5">Hybrid GPU+CPU Ref</text>
-  <rect x="815" y="67" width="12" height="12" rx="2" fill="url(#pwrBar)"/>
-  <text x="833" y="77" fill="#ffa657" font-size="11.5">Active GPU Power (W)</text>
+  <rect x="135" y="67" width="12" height="12" rx="2" fill="url(#gpuBar)"/>
+  <text x="153" y="77" fill="#c9d1d9" font-size="11">100% GPU — UVM SM</text>
+  <rect x="300" y="67" width="12" height="12" rx="2" fill="url(#gpuCe)"/>
+  <text x="318" y="77" fill="#c9d1d9" font-size="11">100% GPU — UVM CE v1 (LRU)</text>
+  <rect x="515" y="67" width="12" height="12" rx="2" fill="url(#gpuCe2)"/>
+  <text x="533" y="77" fill="#d2ff72" font-size="11" font-weight="700">100% GPU — UVM CE v2 (AC-CRF + Overlap)</text>
+  <rect x="815" y="67" width="12" height="12" rx="2" fill="url(#hybridBar)"/>
+  <text x="833" y="77" fill="#c9d1d9" font-size="11">Hybrid Ref</text>
+  <rect x="920" y="67" width="12" height="12" rx="2" fill="url(#pwrBar)"/>
+  <text x="938" y="77" fill="#ffa657" font-size="11">Active GPU Power (W)</text>
 
   <!-- ================= PANEL 1: DECODE (tg128, max=40) ================= -->
-  <text x="200" y="106" text-anchor="middle" fill="#e6edf3" font-size="13.5" font-weight="700">Decode — tg128 (tok/s)</text>
+  <text x="205" y="106" text-anchor="middle" fill="#e6edf3" font-size="13.5" font-weight="700">Decode — tg128 (tok/s)</text>
   <g stroke="#21262d" stroke-width="1">
-    <line x1="50" y1="340" x2="355" y2="340" stroke="#484f58"/>
-    <line x1="50" y1="285" x2="355" y2="285"/>
-    <line x1="50" y1="230" x2="355" y2="230"/>
-    <line x1="50" y1="175" x2="355" y2="175"/>
-    <line x1="50" y1="120" x2="355" y2="120"/>
+    <line x1="48" y1="340" x2="368" y2="340" stroke="#484f58"/>
+    <line x1="48" y1="285" x2="368" y2="285"/>
+    <line x1="48" y1="230" x2="368" y2="230"/>
+    <line x1="48" y1="175" x2="368" y2="175"/>
+    <line x1="48" y1="120" x2="368" y2="120"/>
   </g>
   <g fill="#8b949e" font-size="10.5" text-anchor="end">
-    <text x="43" y="344">0</text><text x="43" y="289">10</text><text x="43" y="234">20</text><text x="43" y="179">30</text><text x="43" y="124">40</text>
+    <text x="41" y="344">0</text><text x="41" y="289">10</text><text x="41" y="234">20</text><text x="41" y="179">30</text><text x="41" y="124">40</text>
   </g>
-  <!-- Bars (5 bars, x=62, 120, 178, 236, 294, w=40, scale=5.5 px/tok) -->
-  <rect x="62"  y="229.2" width="40" height="110.8" rx="4" fill="url(#hybridBar)"/>
-  <text x="82"  y="222" text-anchor="middle" fill="#79c0ff" font-size="11" font-weight="700">20.15</text>
+  <!-- 6 bars: x=56, 108, 160, 212, 264, 316, w=36, scale=5.5 -->
+  <rect x="56"  y="229.2" width="36" height="110.8" rx="4" fill="url(#hybridBar)"/>
+  <text x="74"  y="222" text-anchor="middle" fill="#79c0ff" font-size="10.5" font-weight="700">20.15</text>
 
-  <rect x="120" y="223.7" width="40" height="116.3" rx="4" fill="url(#gpuBar)"/>
-  <text x="140" y="216" text-anchor="middle" fill="#a3f018" font-size="11" font-weight="700">21.15</text>
+  <rect x="108" y="223.7" width="36" height="116.3" rx="4" fill="url(#gpuBar)"/>
+  <text x="126" y="216" text-anchor="middle" fill="#a3f018" font-size="10.5" font-weight="700">21.15</text>
 
-  <rect x="178" y="207.2" width="40" height="132.8" rx="4" fill="url(#gpuBar)"/>
-  <text x="198" y="200" text-anchor="middle" fill="#a3f018" font-size="11" font-weight="700">24.14</text>
+  <rect x="160" y="207.2" width="36" height="132.8" rx="4" fill="url(#gpuBar)"/>
+  <text x="178" y="200" text-anchor="middle" fill="#a3f018" font-size="10.5" font-weight="700">24.14</text>
 
-  <rect x="236" y="205.7" width="40" height="134.3" rx="4" fill="url(#gpuCe)" stroke="#e2ff99" stroke-width="1"/>
-  <text x="256" y="198" text-anchor="middle" fill="#d2ff72" font-size="11" font-weight="700">24.42</text>
+  <rect x="212" y="205.7" width="36" height="134.3" rx="4" fill="url(#gpuCe)"/>
+  <text x="230" y="198" text-anchor="middle" fill="#b8ff38" font-size="10.5" font-weight="700">24.42</text>
 
-  <rect x="294" y="143.8" width="40" height="196.2" rx="4" fill="url(#hybridBar)"/>
-  <text x="314" y="137" text-anchor="middle" fill="#79c0ff" font-size="11" font-weight="700">35.67</text>
+  <rect x="264" y="199.9" width="36" height="140.1" rx="4" fill="url(#gpuCe2)" stroke="#eeffad" stroke-width="1"/>
+  <text x="282" y="192" text-anchor="middle" fill="#eeffad" font-size="10.5" font-weight="700">25.47</text>
 
-  <g fill="#c9d1d9" font-size="10" text-anchor="middle">
-    <text x="82"  y="358">CPU-MoE</text><text x="82"  y="370" fill="#8b949e">-ncmoe 24</text>
-    <text x="140" y="358">UVM SM</text><text x="140" y="370" fill="#8b949e">Guided</text>
-    <text x="198" y="358">UVM SM</text><text x="198" y="370" fill="#8b949e">Max-Fit</text>
-    <text x="256" y="358" fill="#d2ff72" font-weight="700">UVM CE</text><text x="256" y="370" fill="#d2ff72">+ LRU</text>
-    <text x="314" y="358">Hybrid</text><text x="314" y="370" fill="#8b949e">-ot CPU</text>
+  <rect x="316" y="143.8" width="36" height="196.2" rx="4" fill="url(#hybridBar)"/>
+  <text x="334" y="137" text-anchor="middle" fill="#79c0ff" font-size="10.5" font-weight="700">35.67</text>
+
+  <g fill="#c9d1d9" font-size="9.5" text-anchor="middle">
+    <text x="74"  y="357">CPU</text><text x="74"  y="369" fill="#8b949e">ncmoe</text>
+    <text x="126" y="357">SM</text><text x="126" y="369" fill="#8b949e">Guided</text>
+    <text x="178" y="357">SM</text><text x="178" y="369" fill="#8b949e">MaxFit</text>
+    <text x="230" y="357">CE v1</text><text x="230" y="369" fill="#8b949e">LRU</text>
+    <text x="282" y="357" fill="#eeffad" font-weight="700">CE v2</text><text x="282" y="369" fill="#d2ff72">AC+Ovl</text>
+    <text x="334" y="357">Hybrid</text><text x="334" y="369" fill="#8b949e">-ot CPU</text>
   </g>
 
   <!-- ================= PANEL 2: PREFILL (pp512, max=600) ================= -->
-  <text x="565" y="106" text-anchor="middle" fill="#e6edf3" font-size="13.5" font-weight="700">Prefill — pp512 (tok/s)</text>
+  <text x="585" y="106" text-anchor="middle" fill="#e6edf3" font-size="13.5" font-weight="700">Prefill — pp512 (tok/s)</text>
   <g stroke="#21262d" stroke-width="1">
-    <line x1="415" y1="340" x2="720" y2="340" stroke="#484f58"/>
-    <line x1="415" y1="285" x2="720" y2="285"/>
-    <line x1="415" y1="230" x2="720" y2="230"/>
-    <line x1="415" y1="175" x2="720" y2="175"/>
-    <line x1="415" y1="120" x2="720" y2="120"/>
+    <line x1="428" y1="340" x2="748" y2="340" stroke="#484f58"/>
+    <line x1="428" y1="285" x2="748" y2="285"/>
+    <line x1="428" y1="230" x2="748" y2="230"/>
+    <line x1="428" y1="175" x2="748" y2="175"/>
+    <line x1="428" y1="120" x2="748" y2="120"/>
   </g>
   <g fill="#8b949e" font-size="10.5" text-anchor="end">
-    <text x="408" y="344">0</text><text x="408" y="289">150</text><text x="408" y="234">300</text><text x="408" y="179">450</text><text x="408" y="124">600</text>
+    <text x="421" y="344">0</text><text x="421" y="289">150</text><text x="421" y="234">300</text><text x="421" y="179">450</text><text x="421" y="124">600</text>
   </g>
-  <!-- Bars (scale=0.3667 px/tok) -->
-  <rect x="427" y="255.4" width="40" height="84.6" rx="4" fill="url(#hybridBar)"/>
-  <text x="447" y="248" text-anchor="middle" fill="#79c0ff" font-size="11" font-weight="700">230.6</text>
+  <!-- scale = 220/600 = 0.3667 -->
+  <rect x="436" y="255.4" width="36" height="84.6" rx="4" fill="url(#hybridBar)"/>
+  <text x="454" y="248" text-anchor="middle" fill="#79c0ff" font-size="10.5" font-weight="700">230.6</text>
 
-  <rect x="485" y="229.4" width="40" height="110.6" rx="4" fill="url(#gpuBar)"/>
-  <text x="505" y="222" text-anchor="middle" fill="#a3f018" font-size="11" font-weight="700">301.7</text>
+  <rect x="488" y="229.4" width="36" height="110.6" rx="4" fill="url(#gpuBar)"/>
+  <text x="506" y="222" text-anchor="middle" fill="#a3f018" font-size="10.5" font-weight="700">301.7</text>
 
-  <rect x="543" y="212.8" width="40" height="127.2" rx="4" fill="url(#gpuBar)"/>
-  <text x="563" y="206" text-anchor="middle" fill="#a3f018" font-size="11" font-weight="700">347.0</text>
+  <rect x="540" y="212.8" width="36" height="127.2" rx="4" fill="url(#gpuBar)"/>
+  <text x="558" y="206" text-anchor="middle" fill="#a3f018" font-size="10.5" font-weight="700">347.0</text>
 
-  <rect x="601" y="139.0" width="40" height="201.0" rx="4" fill="url(#gpuCe)" stroke="#e2ff99" stroke-width="1"/>
-  <text x="621" y="132" text-anchor="middle" fill="#d2ff72" font-size="11" font-weight="700">548.0</text>
+  <rect x="592" y="139.0" width="36" height="201.0" rx="4" fill="url(#gpuCe)"/>
+  <text x="610" y="132" text-anchor="middle" fill="#b8ff38" font-size="10.5" font-weight="700">548.0</text>
 
-  <rect x="659" y="146.2" width="40" height="193.8" rx="4" fill="url(#hybridBar)"/>
-  <text x="679" y="139" text-anchor="middle" fill="#79c0ff" font-size="11" font-weight="700">528.6</text>
+  <rect x="644" y="133.0" width="36" height="207.0" rx="4" fill="url(#gpuCe2)" stroke="#eeffad" stroke-width="1"/>
+  <text x="662" y="126" text-anchor="middle" fill="#eeffad" font-size="10.5" font-weight="700">564.6</text>
 
-  <g fill="#c9d1d9" font-size="10" text-anchor="middle">
-    <text x="447" y="358">CPU-MoE</text><text x="447" y="370" fill="#8b949e">-ncmoe 24</text>
-    <text x="505" y="358">UVM SM</text><text x="505" y="370" fill="#8b949e">Guided</text>
-    <text x="563" y="358">UVM SM</text><text x="563" y="370" fill="#8b949e">Max-Fit</text>
-    <text x="621" y="358" fill="#d2ff72" font-weight="700">UVM CE</text><text x="621" y="370" fill="#d2ff72">+ LRU</text>
-    <text x="679" y="358">Hybrid</text><text x="679" y="370" fill="#8b949e">-ot CPU</text>
+  <rect x="696" y="146.2" width="36" height="193.8" rx="4" fill="url(#hybridBar)"/>
+  <text x="714" y="139" text-anchor="middle" fill="#79c0ff" font-size="10.5" font-weight="700">528.6</text>
+
+  <g fill="#c9d1d9" font-size="9.5" text-anchor="middle">
+    <text x="454" y="357">CPU</text><text x="454" y="369" fill="#8b949e">ncmoe</text>
+    <text x="506" y="357">SM</text><text x="506" y="369" fill="#8b949e">Guided</text>
+    <text x="558" y="357">SM</text><text x="558" y="369" fill="#8b949e">MaxFit</text>
+    <text x="610" y="357">CE v1</text><text x="610" y="369" fill="#8b949e">LRU</text>
+    <text x="662" y="357" fill="#eeffad" font-weight="700">CE v2</text><text x="662" y="369" fill="#d2ff72">AC+Ovl</text>
+    <text x="714" y="357">Hybrid</text><text x="714" y="369" fill="#8b949e">-ot CPU</text>
   </g>
 
-  <!-- ================= PANEL 3: ACTIVE GPU POWER (W, max=70W TGP) ================= -->
-  <text x="930" y="106" text-anchor="middle" fill="#ffa657" font-size="13.5" font-weight="700">Active GPU Power (W / 70W TGP)</text>
+  <!-- ================= PANEL 3: ACTIVE GPU POWER (W, max=70W) ================= -->
+  <text x="965" y="106" text-anchor="middle" fill="#ffa657" font-size="13.5" font-weight="700">Active GPU Power (W / 70W TGP)</text>
   <g stroke="#21262d" stroke-width="1">
-    <line x1="780" y1="340" x2="1085" y2="340" stroke="#484f58"/>
-    <line x1="780" y1="277.1" x2="1085" y2="277.1"/>
-    <line x1="780" y1="214.3" x2="1085" y2="214.3"/>
-    <line x1="780" y1="151.4" x2="1085" y2="151.4"/>
-    <line x1="780" y1="120" x2="1085" y2="120" stroke="#f85149" stroke-dasharray="4,3"/>
+    <line x1="808" y1="340" x2="1128" y2="340" stroke="#484f58"/>
+    <line x1="808" y1="277.1" x2="1128" y2="277.1"/>
+    <line x1="808" y1="214.3" x2="1128" y2="214.3"/>
+    <line x1="808" y1="151.4" x2="1128" y2="151.4"/>
+    <line x1="808" y1="120" x2="1128" y2="120" stroke="#f85149" stroke-dasharray="4,3"/>
   </g>
   <g fill="#8b949e" font-size="10.5" text-anchor="end">
-    <text x="773" y="344">0</text><text x="773" y="281">20</text><text x="773" y="218">40</text><text x="773" y="155">60</text><text x="773" y="124" fill="#f85149">70W</text>
+    <text x="801" y="344">0</text><text x="801" y="281">20</text><text x="801" y="218">40</text><text x="801" y="155">60</text><text x="801" y="124" fill="#f85149">70W</text>
   </g>
-  <!-- Bars (scale=220/70 = 3.143 px/W) -->
-  <!-- 31.7W => 99.6 -->
-  <rect x="792" y="240.4" width="40" height="99.6" rx="4" fill="url(#pwrBar)"/>
-  <text x="812" y="233" text-anchor="middle" fill="#ffa657" font-size="11" font-weight="700">31.7W</text>
+  <!-- scale = 220/70 = 3.143 -->
+  <rect x="816"  y="240.4" width="36" height="99.6"  rx="4" fill="url(#pwrBar)"/>
+  <text x="834"  y="233" text-anchor="middle" fill="#ffa657" font-size="10.5" font-weight="700">31.7</text>
 
-  <!-- 38.8W => 121.9 -->
-  <rect x="850" y="218.1" width="40" height="121.9" rx="4" fill="url(#pwrBar)"/>
-  <text x="870" y="211" text-anchor="middle" fill="#ffa657" font-size="11" font-weight="700">38.8W</text>
+  <rect x="868"  y="218.1" width="36" height="121.9" rx="4" fill="url(#pwrBar)"/>
+  <text x="886"  y="211" text-anchor="middle" fill="#ffa657" font-size="10.5" font-weight="700">38.8</text>
 
-  <!-- 41.3W => 129.8 -->
-  <rect x="908" y="210.2" width="40" height="129.8" rx="4" fill="url(#pwrBar)"/>
-  <text x="928" y="203" text-anchor="middle" fill="#ffa657" font-size="11" font-weight="700">41.3W</text>
+  <rect x="920"  y="210.2" width="36" height="129.8" rx="4" fill="url(#pwrBar)"/>
+  <text x="938"  y="203" text-anchor="middle" fill="#ffa657" font-size="10.5" font-weight="700">41.3</text>
 
-  <!-- 43.1W => 135.5 -->
-  <rect x="966" y="204.5" width="40" height="135.5" rx="4" fill="url(#pwrBar)" stroke="#ffd2a6" stroke-width="1"/>
-  <text x="986" y="197" text-anchor="middle" fill="#ffd2a6" font-size="11" font-weight="700">43.1W</text>
+  <rect x="972"  y="204.5" width="36" height="135.5" rx="4" fill="url(#pwrBar)"/>
+  <text x="990"  y="197" text-anchor="middle" fill="#ffa657" font-size="10.5" font-weight="700">43.1</text>
 
-  <!-- 45.8W => 143.9 -->
-  <rect x="1024" y="196.1" width="40" height="143.9" rx="4" fill="url(#pwrBar)"/>
-  <text x="1044" y="189" text-anchor="middle" fill="#ffa657" font-size="11" font-weight="700">45.8W</text>
+  <rect x="1024" y="199.2" width="36" height="140.8" rx="4" fill="url(#pwrBar)" stroke="#ffd2a6" stroke-width="1"/>
+  <text x="1042" y="192" text-anchor="middle" fill="#ffd2a6" font-size="10.5" font-weight="700">44.8</text>
 
-  <g fill="#c9d1d9" font-size="10" text-anchor="middle">
-    <text x="812"  y="358">CPU-MoE</text><text x="812"  y="370" fill="#8b949e">-ncmoe 24</text>
-    <text x="870"  y="358">UVM SM</text><text x="870"  y="370" fill="#8b949e">Guided</text>
-    <text x="928"  y="358">UVM SM</text><text x="928"  y="370" fill="#8b949e">Max-Fit</text>
-    <text x="986"  y="358" fill="#d2ff72" font-weight="700">UVM CE</text><text x="986"  y="370" fill="#d2ff72">+ LRU</text>
-    <text x="1044" y="358">Hybrid</text><text x="1044" y="370" fill="#8b949e">-ot CPU</text>
+  <rect x="1076" y="196.1" width="36" height="143.9" rx="4" fill="url(#pwrBar)"/>
+  <text x="1094" y="189" text-anchor="middle" fill="#ffa657" font-size="10.5" font-weight="700">45.8</text>
+
+  <g fill="#c9d1d9" font-size="9.5" text-anchor="middle">
+    <text x="834"  y="357">CPU</text><text x="834"  y="369" fill="#8b949e">ncmoe</text>
+    <text x="886"  y="357">SM</text><text x="886"  y="369" fill="#8b949e">Guided</text>
+    <text x="938"  y="357">SM</text><text x="938"  y="369" fill="#8b949e">MaxFit</text>
+    <text x="990"  y="357">CE v1</text><text x="990"  y="369" fill="#8b949e">LRU</text>
+    <text x="1042" y="357" fill="#eeffad" font-weight="700">CE v2</text><text x="1042" y="369" fill="#d2ff72">AC+Ovl</text>
+    <text x="1094" y="357">Hybrid</text><text x="1094" y="369" fill="#8b949e">-ot CPU</text>
   </g>
 
-  <!-- Footer summary -->
-  <rect x="50" y="400" width="1035" height="60" rx="6" fill="#161b22" stroke="#30363d" stroke-width="1"/>
-  <text x="567" y="421" text-anchor="middle" fill="#d2ff72" font-size="12.5" font-weight="700">Async Copy Engine (CE) + 768 MiB LRU Cache: 548.0 tok/s prefill (+57.9% over SM Max-Fit, beating Hybrid -ot 528.6 tok/s!) &amp; 24.42 tok/s decode</text>
-  <text x="567" y="440" text-anchor="middle" fill="#8b949e" font-size="11">Higher active GPU power (43.1W vs 38.8W SM Guided) reflects SMs computing on 612 GB/s GDDR6 instead of stalling idle on PCIe 4.0 x8 reads (567 MiB VRAM free)</text>
+  <!-- Footer -->
+  <rect x="48" y="398" width="1080" height="66" rx="6" fill="#161b22" stroke="#30363d" stroke-width="1"/>
+  <text x="588" y="421" text-anchor="middle" fill="#eeffad" font-size="12.5" font-weight="700">UVM CE v2 (AC-CRF + down_exps Overlap): 564.6 tok/s pp512 (+6.8% faster than Hybrid -ot!) &amp; 25.47 tok/s tg128 (new 100% GPU record)</text>
+  <text x="588" y="442" text-anchor="middle" fill="#8b949e" font-size="11">39.0% hit rate (up from 35.5% plain LRU) · 3,120 zero-sync CE/SM overlapped prefetches · 567 MiB free VRAM · 44.8W GPU (0% CPU)</text>
 </svg>

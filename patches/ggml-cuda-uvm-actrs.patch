@@ -1,5 +1,5 @@
 diff --git a/ggml/src/ggml-cuda/ggml-cuda.cu b/ggml/src/ggml-cuda/ggml-cuda.cu
-index 42e2d77..7dc8687 100644
+index 42e2d77..c9fc19f 100644
 --- a/ggml/src/ggml-cuda/ggml-cuda.cu
 +++ b/ggml/src/ggml-cuda/ggml-cuda.cu
 @@ -92,7 +92,10 @@
@@ -13,7 +13,7 @@ index 42e2d77..7dc8687 100644
  #include <vector>
  
  #if !defined(GGML_USE_HIP) && !defined(GGML_USE_MUSA)
-@@ -165,6 +168,137 @@ static bool ggml_cuda_unified_memory_enabled() {
+@@ -165,6 +168,162 @@ static bool ggml_cuda_unified_memory_enabled() {
      return enabled;
  }
  
@@ -22,8 +22,33 @@ index 42e2d77..7dc8687 100644
 +    return enabled;
 +}
 +
-+static bool ggml_cuda_uvm_pin_cold_host() {
-+    static const bool enabled = ggml_cuda_env_int("GGML_CUDA_UVM_PIN_COLD_HOST", 1) != 0;
++static bool ggml_cuda_uvm_pin_weight_host() {
++    static const bool enabled = []() {
++        if (ggml_cuda_env_set("GGML_CUDA_UVM_PIN_WEIGHT_HOST")) {
++            return ggml_cuda_env_int("GGML_CUDA_UVM_PIN_WEIGHT_HOST", 1) != 0;
++        }
++        return ggml_cuda_env_int("GGML_CUDA_UVM_PIN_COLD_HOST", 1) != 0;
++    }();
++    return enabled;
++}
++
++static bool ggml_cuda_uvm_pin_kv_host() {
++    // Default 0: leave overflow KV cache unpinned (SetAccessedBy only) so GPU Hardware
++    // Access Counters can promote hot KV pages (sinks/recent slots) into free VRAM headroom.
++    static const bool enabled = ggml_cuda_env_int("GGML_CUDA_UVM_PIN_KV_HOST", 0) != 0;
++    return enabled;
++}
++
++static bool ggml_cuda_uvm_ce_use_ac_eviction() {
++    // Default 1 ("ac-crf"): decayed frequency + recency software access-counter eviction (CRF-LRU).
++    // Set GGML_CUDA_UVM_CE_AC_EVICT=0 to fall back to plain LRU for ablation comparisons.
++    static const bool enabled = ggml_cuda_env_int("GGML_CUDA_UVM_CE_AC_EVICT", 1) != 0;
++    return enabled;
++}
++
++static bool ggml_cuda_uvm_ce_overlap_enabled() {
++    // Default 1: overlap down_exps Async CE DMA behind gate_up_exps + SwiGLU SM compute.
++    static const bool enabled = ggml_cuda_env_int("GGML_CUDA_UVM_CE_OVERLAP", 1) != 0;
 +    return enabled;
 +}
 +
@@ -151,7 +176,7 @@ index 42e2d77..7dc8687 100644
  static bool ggml_cuda_pinned_memory_disabled() {
      static const bool disabled = ggml_cuda_env_flag("GGML_CUDA_NO_PINNED");
      return disabled;
-@@ -206,6 +340,13 @@ static cudaError_t ggml_cuda_device_malloc(void ** ptr, size_t size, int device)
+@@ -206,6 +365,13 @@ static cudaError_t ggml_cuda_device_malloc(void ** ptr, size_t size, int device)
      cudaError_t err;
      if (ggml_cuda_unified_memory_enabled()) {
          err = cudaMallocManaged(ptr, size);
@@ -165,7 +190,7 @@ index 42e2d77..7dc8687 100644
  #if defined(GGML_USE_HIP)
          if (err == hipSuccess) {
              // hipMemAdviseSetCoarseGrain is an optional performance hint;
-@@ -1033,13 +1174,31 @@ struct ggml_backend_cuda_buffer_context {
+@@ -1033,13 +1199,31 @@ struct ggml_backend_cuda_buffer_context {
      int device;
      void * dev_ptr = nullptr;
      std::string name;
@@ -200,7 +225,7 @@ index 42e2d77..7dc8687 100644
          CUDA_CHECK(cudaFree(dev_ptr));
      }
  };
-@@ -1066,15 +1225,98 @@ static enum ggml_status ggml_backend_cuda_buffer_init_tensor(ggml_backend_buffer
+@@ -1066,15 +1250,98 @@ static enum ggml_status ggml_backend_cuda_buffer_init_tensor(ggml_backend_buffer
          return GGML_STATUS_SUCCESS;
      }
  
@@ -242,7 +267,7 @@ index 42e2d77..7dc8687 100644
 +                    ctx->cold_kv_bytes += cold_sz;
 +                    const size_t rel_off = static_cast<size_t>((char *) cold_ptr - (char *) ctx->dev_ptr);
 +                    ctx->cold_clear_ranges.push_back({ rel_off, cold_sz });
-+                    if (ggml_cuda_uvm_pin_cold_host()) {
++                    if (ggml_cuda_uvm_pin_kv_host()) {
 +                        ggml_cuda_uvm_mem_advise(cold_ptr, cold_sz, cudaMemAdviseSetPreferredLocation, true, dev);
 +                    }
 +                    ggml_cuda_uvm_mem_advise(cold_ptr, cold_sz, cudaMemAdviseSetAccessedBy, false, dev);
@@ -271,7 +296,7 @@ index 42e2d77..7dc8687 100644
 +                size_t cold_sz  = 0;
 +                ggml_cuda_uvm_align_inward(tensor->data, padded_size, &cold_ptr, &cold_sz);
 +                if (cold_sz > 0) {
-+                    if (ggml_cuda_uvm_pin_cold_host()) {
++                    if (ggml_cuda_uvm_pin_weight_host()) {
 +                        ggml_cuda_uvm_mem_advise(cold_ptr, cold_sz, cudaMemAdviseSetPreferredLocation, true, dev);
 +                    }
 +                    ggml_cuda_uvm_mem_advise(cold_ptr, cold_sz, cudaMemAdviseSetAccessedBy, false, dev);
@@ -305,7 +330,7 @@ index 42e2d77..7dc8687 100644
          }
      }
      return GGML_STATUS_SUCCESS;
-@@ -1091,8 +1333,60 @@ static void ggml_backend_cuda_buffer_memset_tensor(ggml_backend_buffer_t buffer,
+@@ -1091,8 +1358,60 @@ static void ggml_backend_cuda_buffer_memset_tensor(ggml_backend_buffer_t buffer,
  static void ggml_backend_cuda_buffer_set_tensor(ggml_backend_buffer_t buffer, ggml_tensor * tensor, const void * data, size_t offset, size_t size) {
      ggml_backend_cuda_buffer_context * ctx = (ggml_backend_cuda_buffer_context *) buffer->context;
  
@@ -323,7 +348,7 @@ index 42e2d77..7dc8687 100644
 +                size_t cold_sz  = 0;
 +                ggml_cuda_uvm_align_inward((char *) tensor->data + offset, size, &cold_ptr, &cold_sz);
 +                if (cold_sz > 0) {
-+                    if (ggml_cuda_uvm_pin_cold_host()) {
++                    if (ggml_cuda_uvm_pin_weight_host()) {
 +                        ggml_cuda_uvm_mem_advise(cold_ptr, cold_sz, cudaMemAdviseSetPreferredLocation, true, ctx->device);
 +                    } else {
 +                        ggml_cuda_uvm_mem_advise(cold_ptr, cold_sz, cudaMemAdviseUnsetPreferredLocation, false, ctx->device);
@@ -366,7 +391,7 @@ index 42e2d77..7dc8687 100644
      CUDA_CHECK(cudaStreamSynchronize(cudaStreamPerThread));
  }
  
-@@ -1129,6 +1423,86 @@ static void ggml_backend_cuda_buffer_set_tensor_n(ggml_backend_buffer_t buffer,
+@@ -1129,6 +1448,86 @@ static void ggml_backend_cuda_buffer_set_tensor_n(ggml_backend_buffer_t buffer,
  
      ggml_cuda_set_device(ctx->device);
  
@@ -392,7 +417,7 @@ index 42e2d77..7dc8687 100644
 +                    size_t cold_sz  = 0;
 +                    ggml_cuda_uvm_align_inward((char *) tensors[i]->data + offsets[i], sizes[i], &cold_ptr, &cold_sz);
 +                    if (cold_sz > 0) {
-+                        if (ggml_cuda_uvm_pin_cold_host()) {
++                        if (ggml_cuda_uvm_pin_weight_host()) {
 +                            ggml_cuda_uvm_mem_advise(cold_ptr, cold_sz, cudaMemAdviseSetPreferredLocation, true, ctx->device);
 +                        } else {
 +                            ggml_cuda_uvm_mem_advise(cold_ptr, cold_sz, cudaMemAdviseUnsetPreferredLocation, false, ctx->device);
@@ -444,7 +469,7 @@ index 42e2d77..7dc8687 100644
 +                         batch_hot / 1048576.0, batch_cold / 1048576.0,
 +                         ctx->hot_weight_vram_bytes / 1048576.0, ctx->cold_weight_bytes / 1048576.0,
 +                         free_b / 1048576.0, total_b / 1048576.0,
-+                         (int) ggml_cuda_uvm_pin_cold_host(), (int) ggml_cuda_uvm_read_mostly());
++                         (int) ggml_cuda_uvm_pin_weight_host(), (int) ggml_cuda_uvm_read_mostly());
 +        }
 +        return;
 +    }
@@ -453,7 +478,7 @@ index 42e2d77..7dc8687 100644
      if (!ggml_cuda_pinned_memory_disabled() &&
              ggml_cuda_set_tensor_n(ctx->device, tensors, data, offsets, sizes, n_tensors)) {
          return;
-@@ -1251,6 +1625,32 @@ static void ggml_backend_cuda_buffer_clear(ggml_backend_buffer_t buffer, uint8_t
+@@ -1251,6 +1650,32 @@ static void ggml_backend_cuda_buffer_clear(ggml_backend_buffer_t buffer, uint8_t
      ggml_backend_cuda_buffer_context * ctx = (ggml_backend_cuda_buffer_context *)buffer->context;
  
      ggml_cuda_set_device(ctx->device);
@@ -486,7 +511,7 @@ index 42e2d77..7dc8687 100644
      CUDA_CHECK(cudaMemsetAsync(ctx->dev_ptr, value, buffer->size, cudaStreamPerThread));
      CUDA_CHECK(cudaStreamSynchronize(cudaStreamPerThread));
  }
-@@ -1302,7 +1702,7 @@ static ggml_backend_buffer_t ggml_backend_cuda_buffer_type_alloc_buffer(ggml_bac
+@@ -1302,7 +1727,7 @@ static ggml_backend_buffer_t ggml_backend_cuda_buffer_type_alloc_buffer(ggml_bac
          return nullptr;
      }
  
@@ -495,7 +520,7 @@ index 42e2d77..7dc8687 100644
  
      return ggml_backend_buffer_init(buft, ggml_backend_cuda_buffer_interface, ctx, size);
  }
-@@ -2301,6 +2701,291 @@ static bool ggml_cuda_mul_mat(ggml_backend_cuda_context & ctx, const ggml_tensor
+@@ -2301,6 +2726,443 @@ static bool ggml_cuda_mul_mat(ggml_backend_cuda_context & ctx, const ggml_tensor
      return false;
  }
  
@@ -516,10 +541,17 @@ index 42e2d77..7dc8687 100644
 +    }
 +};
 +
-+// Dedicated Async Copy Engine (CE) + GDDR6 VRAM Expert LRU Cache for cold UVM MoE tensors.
-+// Replaces SM zero-copy PCIe loads with contiguous Copy Engine DMA transfers (cudaMemcpyAsync)
-+// into a local GDDR6 LRU cache so SMs execute strictly at local VRAM bandwidth.
++// Dedicated Async Copy Engine (CE) + GDDR6 VRAM Expert Cache for cold UVM MoE tensors.
++// Features:
++//  1) Decayed frequency + recency software Access-Counter eviction (CRF-LRU) or plain LRU
++//  2) Contiguous Copy Engine DMA (cudaMemcpyAsync on ce_stream) replacing SM zero-copy loads
++//  3) Async CE / SM overlap: prefetches down_exps on ce_stream while SM computes gate_up_exps + SwiGLU
 +struct ggml_cuda_ce_expert_cache {
++    struct ac_meta {
++        float    score      = 0.0f;
++        uint64_t last_epoch = 0;
++    };
++
 +    std::mutex   mu;
 +    int          device       = -1;
 +    bool         initialized  = false;
@@ -528,43 +560,82 @@ index 42e2d77..7dc8687 100644
 +    size_t       slot_stride  = 2ULL * 1024ULL * 1024ULL; // 2 MiB per slot (covers gate_up & down experts)
 +    int32_t      n_slots      = 0;
 +
-+    cudaStream_t ce_stream    = nullptr;
-+    cudaEvent_t  ev_ids_ready = nullptr;
-+    cudaEvent_t  ev_ce_done   = nullptr;
++    cudaStream_t ce_stream       = nullptr;
++    cudaEvent_t  ev_ids_ready    = nullptr;
++    cudaEvent_t  ev_ce_done      = nullptr;
++    cudaEvent_t  ev_pf_done      = nullptr;
 +
-+    char       * h_ids_buf    = nullptr;
-+    char       * h_remap_buf  = nullptr;
-+    char       * d_remap_buf  = nullptr;
-+    size_t       ids_buf_cap  = 0;
++    char       * h_ids_buf       = nullptr;
++    char       * h_remap_buf     = nullptr;
++    char       * d_remap_buf     = nullptr;
++    char       * h_remap_buf_pf  = nullptr;
++    char       * d_remap_buf_pf  = nullptr;
++    size_t       ids_buf_cap     = 0;
 +
-+    uint64_t     epoch        = 1;
++    uint64_t     epoch           = 1;
++    uint64_t     active_epoch    = 0; // epoch currently executing on compute_stream (never evict)
 +    std::vector<ggml_cuda_ce_key> slot_key;
 +    std::vector<uint64_t>         slot_last_used;
 +    std::vector<uint64_t>         slot_pin_epoch;
 +    std::unordered_map<ggml_cuda_ce_key, int32_t, ggml_cuda_ce_key_hash> map;
++    std::unordered_map<ggml_cuda_ce_key, ac_meta, ggml_cuda_ce_key_hash> ac_freq; // persistent software access counters
 +
-+    uint64_t     stat_hits    = 0;
-+    uint64_t     stat_misses  = 0;
-+    uint64_t     stat_bytes   = 0;
++    // Pending lookahead target (e.g. down_exps sharing ids with gate_up_exps)
++    const ggml_tensor * pending_pf_src0 = nullptr;
++    const ggml_tensor * pending_pf_ids  = nullptr;
++    size_t              last_ids_bytes  = 0;
++    int64_t             last_n_exp_used = 0;
++    int64_t             last_n_tokens   = 0;
++    size_t              last_ids_nb0    = 0;
++    size_t              last_ids_nb1    = 0;
++
++    // Ready prefetched state for the upcoming down_exps node
++    bool                pf_ready        = false;
++    const void        * pf_src0_data    = nullptr;
++    const void        * pf_ids_data     = nullptr;
++    ggml_tensor         pf_staged_src0  = {};
++    ggml_tensor         pf_remapped_ids = {};
++
++    uint64_t     stat_hits       = 0;
++    uint64_t     stat_misses     = 0;
++    uint64_t     stat_bytes      = 0;
++    uint64_t     stat_pf_hits    = 0;
++
++    static constexpr float AC_HALF_LIFE = 256.0f;
 +
 +    ~ggml_cuda_ce_expert_cache() {
 +        if (stat_hits + stat_misses > 0 && ggml_cuda_uvm_verbose()) {
 +            const double hit_pct = 100.0 * (double) stat_hits / (double) (stat_hits + stat_misses);
-+            std::fprintf(stderr, "[uvm-ce] device %d stats: slots=%d (%.1f MiB), hits=%llu, misses=%llu (hit_rate=%.1f%%), CE_DMA=%.2f GiB\n",
++            std::fprintf(stderr,
++                         "[uvm-ce] device %d stats: slots=%d (%.1f MiB), policy=%s, overlap=%d, hits=%llu, misses=%llu (hit_rate=%.1f%%), pf_overlaps=%llu, CE_DMA=%.2f GiB\n",
 +                         device, n_slots, (n_slots * slot_stride) / 1048576.0,
++                         ggml_cuda_uvm_ce_use_ac_eviction() ? "ac-crf" : "lru",
++                         (int) ggml_cuda_uvm_ce_overlap_enabled(),
 +                         (unsigned long long) stat_hits, (unsigned long long) stat_misses,
-+                         hit_pct, stat_bytes / (1024.0 * 1024.0 * 1024.0));
++                         hit_pct, (unsigned long long) stat_pf_hits,
++                         stat_bytes / (1024.0 * 1024.0 * 1024.0));
 +        }
 +    }
 +
 +    void invalidate() {
 +        std::lock_guard<std::mutex> lock(mu);
 +        map.clear();
++        ac_freq.clear();
++        pf_ready        = false;
++        pending_pf_src0 = nullptr;
++        pending_pf_ids  = nullptr;
++        active_epoch    = 0;
 +        for (int32_t s = 0; s < n_slots; ++s) {
 +            slot_key[s]       = { nullptr, -1 };
 +            slot_last_used[s] = 0;
 +            slot_pin_epoch[s] = 0;
 +        }
++    }
++
++    void set_next_prefetch(const ggml_tensor * next_src0, const ggml_tensor * next_ids) {
++        std::lock_guard<std::mutex> lock(mu);
++        pending_pf_src0 = next_src0;
++        pending_pf_ids  = next_ids;
 +    }
 +
 +    bool ensure_init(int dev, size_t min_slot_bytes) {
@@ -603,17 +674,24 @@ index 42e2d77..7dc8687 100644
 +        CUDA_CHECK(cudaStreamCreateWithFlags(&ce_stream, cudaStreamNonBlocking));
 +        CUDA_CHECK(cudaEventCreateWithFlags(&ev_ids_ready, cudaEventDisableTiming));
 +        CUDA_CHECK(cudaEventCreateWithFlags(&ev_ce_done,   cudaEventDisableTiming));
++        CUDA_CHECK(cudaEventCreateWithFlags(&ev_pf_done,   cudaEventDisableTiming));
 +
 +        slot_key.assign(n_slots, { nullptr, -1 });
 +        slot_last_used.assign(n_slots, 0);
 +        slot_pin_epoch.assign(n_slots, 0);
 +        map.reserve(static_cast<size_t>(n_slots) * 2);
++        ac_freq.reserve(4096);
 +
 +        if (ggml_cuda_uvm_verbose()) {
 +            size_t f2 = 0, t2 = 0;
 +            (void) cudaMemGetInfo(&f2, &t2);
-+            std::fprintf(stderr, "[uvm-ce] initialized Async Copy Engine LRU cache on device %d: %d slots x %.2f MiB = %.1f MiB (free VRAM=%.1f / %.1f MiB)\n",
-+                         dev, n_slots, slot_stride / 1048576.0, alloc_bytes / 1048576.0, f2 / 1048576.0, t2 / 1048576.0);
++            std::fprintf(stderr, "[uvm-ce] initialized Async CE cache on device %d: %d slots x %.2f MiB = %.1f MiB (policy=%s, overlap=%d, pin_w=%d, pin_kv=%d, free VRAM=%.1f / %.1f MiB)\n",
++                         dev, n_slots, slot_stride / 1048576.0, alloc_bytes / 1048576.0,
++                         ggml_cuda_uvm_ce_use_ac_eviction() ? "ac-crf" : "lru",
++                         (int) ggml_cuda_uvm_ce_overlap_enabled(),
++                         (int) ggml_cuda_uvm_pin_weight_host(),
++                         (int) ggml_cuda_uvm_pin_kv_host(),
++                         f2 / 1048576.0, t2 / 1048576.0);
 +        }
 +        return true;
 +    }
@@ -622,44 +700,54 @@ index 42e2d77..7dc8687 100644
 +        if (bytes <= ids_buf_cap) {
 +            return true;
 +        }
-+        if (h_ids_buf)   { CUDA_CHECK(cudaFreeHost(h_ids_buf));   h_ids_buf   = nullptr; }
-+        if (h_remap_buf) { CUDA_CHECK(cudaFreeHost(h_remap_buf)); h_remap_buf = nullptr; }
-+        if (d_remap_buf) { CUDA_CHECK(cudaFree(d_remap_buf));     d_remap_buf = nullptr; }
++        if (h_ids_buf)      { CUDA_CHECK(cudaFreeHost(h_ids_buf));      h_ids_buf      = nullptr; }
++        if (h_remap_buf)    { CUDA_CHECK(cudaFreeHost(h_remap_buf));    h_remap_buf    = nullptr; }
++        if (d_remap_buf)    { CUDA_CHECK(cudaFree(d_remap_buf));        d_remap_buf    = nullptr; }
++        if (h_remap_buf_pf) { CUDA_CHECK(cudaFreeHost(h_remap_buf_pf)); h_remap_buf_pf = nullptr; }
++        if (d_remap_buf_pf) { CUDA_CHECK(cudaFree(d_remap_buf_pf));     d_remap_buf_pf = nullptr; }
 +        const size_t new_cap = std::max<size_t>(65536ULL, (bytes + 4095ULL) & ~4095ULL);
-+        CUDA_CHECK(cudaMallocHost((void **) &h_ids_buf,   new_cap));
-+        CUDA_CHECK(cudaMallocHost((void **) &h_remap_buf, new_cap));
-+        CUDA_CHECK(cudaMalloc((void **) &d_remap_buf,     new_cap));
++        CUDA_CHECK(cudaMallocHost((void **) &h_ids_buf,      new_cap));
++        CUDA_CHECK(cudaMallocHost((void **) &h_remap_buf,    new_cap));
++        CUDA_CHECK(cudaMalloc((void **) &d_remap_buf,        new_cap));
++        CUDA_CHECK(cudaMallocHost((void **) &h_remap_buf_pf, new_cap));
++        CUDA_CHECK(cudaMalloc((void **) &d_remap_buf_pf,     new_cap));
 +        ids_buf_cap = new_cap;
 +        return true;
 +    }
 +
-+    bool stage(ggml_backend_cuda_context & ctx, const ggml_tensor * src0, const ggml_tensor * ids,
-+               ggml_tensor & staged_src0, ggml_tensor & remapped_ids) {
++    inline float touch_ac_counter(const ggml_cuda_ce_key & k, uint64_t cur_epoch) {
++        ac_meta & m = ac_freq[k];
++        if (m.last_epoch > 0 && cur_epoch > m.last_epoch) {
++            const float age = static_cast<float>(cur_epoch - m.last_epoch);
++            m.score *= std::exp2f(-age / AC_HALF_LIFE);
++        }
++        m.score += 1.0f;
++        m.last_epoch = cur_epoch;
++        return m.score;
++    }
++
++    inline float decayed_slot_score(int32_t s, uint64_t cur_epoch) const {
++        const auto it = ac_freq.find(slot_key[s]);
++        if (it == ac_freq.end()) {
++            return 0.0f;
++        }
++        const ac_meta & m = it->second;
++        const float age = (cur_epoch > m.last_epoch) ? static_cast<float>(cur_epoch - m.last_epoch) : 0.0f;
++        return m.score * std::exp2f(-age / AC_HALF_LIFE);
++    }
++
++    bool stage_from_host_ids(const ggml_tensor * src0,
++                             size_t ids_bytes, int64_t n_expert_used, int64_t n_tokens,
++                             size_t ids_nb0, size_t ids_nb1,
++                             char * h_remap, char * d_remap,
++                             uint64_t cur_epoch, uint64_t protect_epoch,
++                             ggml_tensor & out_src0) {
 +        const size_t expert_bytes = src0->nb[2];
-+        const size_t ids_bytes    = ggml_nbytes(ids);
-+        if (ids->type != GGML_TYPE_I32 || expert_bytes == 0 || ids_bytes == 0) {
++        if (expert_bytes == 0 || expert_bytes > slot_stride) {
 +            return false;
 +        }
++        std::memcpy(h_remap, h_ids_buf, ids_bytes);
 +
-+        std::lock_guard<std::mutex> lock(mu);
-+        if (!ensure_init(ctx.device, expert_bytes)) {
-+            return false;
-+        }
-+        ensure_ids_buf(ids_bytes);
-+
-+        cudaStream_t compute_stream = ctx.stream();
-+        // Wait for compute_stream to finish producing `ids`, then read `ids` on the async CE stream.
-+        CUDA_CHECK(cudaEventRecord(ev_ids_ready, compute_stream));
-+        CUDA_CHECK(cudaStreamWaitEvent(ce_stream, ev_ids_ready, 0));
-+        CUDA_CHECK(cudaMemcpyAsync(h_ids_buf, ids->data, ids_bytes, cudaMemcpyDeviceToHost, ce_stream));
-+        CUDA_CHECK(cudaStreamSynchronize(ce_stream));
-+
-+        const int64_t n_expert_used = ids->ne[0];
-+        const int64_t n_tokens      = ids->ne[1];
-+        std::memcpy(h_remap_buf, h_ids_buf, ids_bytes);
-+
-+        // Pass 1: collect unique experts in this call and pin any already-cached slots for this epoch.
-+        const uint64_t cur_epoch = ++epoch;
 +        std::vector<int32_t> unique_misses;
 +        unique_misses.reserve(16);
 +        std::unordered_set<int32_t> seen_experts;
@@ -667,7 +755,7 @@ index 42e2d77..7dc8687 100644
 +
 +        for (int64_t i1 = 0; i1 < n_tokens; ++i1) {
 +            for (int64_t i0 = 0; i0 < n_expert_used; ++i0) {
-+                const size_t off = (size_t) i1 * ids->nb[1] + (size_t) i0 * ids->nb[0];
++                const size_t off = (size_t) i1 * ids_nb1 + (size_t) i0 * ids_nb0;
 +                const int32_t e = *reinterpret_cast<const int32_t *>(h_ids_buf + off);
 +                if (e < 0) {
 +                    continue;
@@ -676,6 +764,7 @@ index 42e2d77..7dc8687 100644
 +                    continue;
 +                }
 +                const ggml_cuda_ce_key k { src0->data, e };
++                touch_ac_counter(k, cur_epoch);
 +                auto it = map.find(k);
 +                if (it != map.end()) {
 +                    const int32_t s = it->second;
@@ -687,26 +776,41 @@ index 42e2d77..7dc8687 100644
 +            }
 +        }
 +
-+        if ((int32_t) seen_experts.size() > n_slots) {
-+            // More unique experts in a single prefill ubatch than cache slots; fall back safely.
++        int32_t protected_cnt = 0;
++        for (int32_t s = 0; s < n_slots; ++s) {
++            if (slot_pin_epoch[s] == cur_epoch || (protect_epoch != 0 && slot_pin_epoch[s] == protect_epoch)) {
++                protected_cnt++;
++            }
++        }
++        if ((int32_t) unique_misses.size() > (n_slots - protected_cnt)) {
 +            return false;
 +        }
 +
-+        // Pass 2: allocate LRU victim slots for misses and enqueue Async Copy Engine (CE) DMA transfers.
++        const bool use_ac = ggml_cuda_uvm_ce_use_ac_eviction();
 +        for (const int32_t e : unique_misses) {
-+            int32_t victim = -1;
-+            uint64_t best_lru = UINT64_MAX;
++            int32_t  victim     = -1;
++            float    best_score = FLT_MAX;
++            uint64_t best_lru   = UINT64_MAX;
 +            for (int32_t s = 0; s < n_slots; ++s) {
-+                if (slot_pin_epoch[s] == cur_epoch) {
++                if (slot_pin_epoch[s] == cur_epoch || (protect_epoch != 0 && slot_pin_epoch[s] == protect_epoch)) {
 +                    continue;
 +                }
 +                if (slot_key[s].src0_data == nullptr) {
 +                    victim = s;
 +                    break;
 +                }
-+                if (slot_last_used[s] < best_lru) {
-+                    best_lru = slot_last_used[s];
-+                    victim = s;
++                if (use_ac) {
++                    const float sc = decayed_slot_score(s, cur_epoch);
++                    if (sc < best_score || (sc == best_score && slot_last_used[s] < best_lru)) {
++                        best_score = sc;
++                        best_lru   = slot_last_used[s];
++                        victim     = s;
++                    }
++                } else {
++                    if (slot_last_used[s] < best_lru) {
++                        best_lru = slot_last_used[s];
++                        victim   = s;
++                    }
 +                }
 +            }
 +            if (victim < 0) {
@@ -723,7 +827,6 @@ index 42e2d77..7dc8687 100644
 +
 +            const char * src_ptr = reinterpret_cast<const char *>(src0->data) + (size_t) e * expert_bytes;
 +            char       * dst_ptr = vram_base + (size_t) victim * slot_stride;
-+            // Hardware DMA Copy Engine transfer (Host UVM -> Local GDDR6 VRAM) on dedicated ce_stream
 +            CUDA_CHECK(cudaMemcpyAsync(dst_ptr, src_ptr, expert_bytes, cudaMemcpyDefault, ce_stream));
 +            stat_bytes += expert_bytes;
 +        }
@@ -731,32 +834,106 @@ index 42e2d77..7dc8687 100644
 +        stat_misses += unique_misses.size();
 +        stat_hits   += (seen_experts.size() - unique_misses.size());
 +
-+        // Pass 3: rewrite expert IDs to local GDDR6 VRAM cache slot indices.
 +        for (int64_t i1 = 0; i1 < n_tokens; ++i1) {
 +            for (int64_t i0 = 0; i0 < n_expert_used; ++i0) {
-+                const size_t off = (size_t) i1 * ids->nb[1] + (size_t) i0 * ids->nb[0];
++                const size_t off = (size_t) i1 * ids_nb1 + (size_t) i0 * ids_nb0;
 +                const int32_t e = *reinterpret_cast<const int32_t *>(h_ids_buf + off);
 +                if (e < 0) {
 +                    continue;
 +                }
 +                const ggml_cuda_ce_key k { src0->data, e };
-+                *reinterpret_cast<int32_t *>(h_remap_buf + off) = map.at(k);
++                *reinterpret_cast<int32_t *>(h_remap + off) = map.at(k);
 +            }
 +        }
 +
-+        CUDA_CHECK(cudaMemcpyAsync(d_remap_buf, h_remap_buf, ids_bytes, cudaMemcpyHostToDevice, ce_stream));
++        CUDA_CHECK(cudaMemcpyAsync(d_remap, h_remap, ids_bytes, cudaMemcpyHostToDevice, ce_stream));
++
++        out_src0       = *src0;
++        out_src0.data  = vram_base;
++        out_src0.ne[2] = n_slots;
++        out_src0.nb[2] = slot_stride;
++        out_src0.nb[3] = (size_t) n_slots * slot_stride;
++        return true;
++    }
++
++    bool stage(ggml_backend_cuda_context & ctx, const ggml_tensor * src0, const ggml_tensor * ids,
++               ggml_tensor & staged_src0, ggml_tensor & remapped_ids, bool & should_launch_prefetch) {
++        should_launch_prefetch = false;
++        const size_t expert_bytes = src0->nb[2];
++        const size_t ids_bytes    = ggml_nbytes(ids);
++        if (ids->type != GGML_TYPE_I32 || expert_bytes == 0 || ids_bytes == 0) {
++            return false;
++        }
++
++        std::lock_guard<std::mutex> lock(mu);
++        if (!ensure_init(ctx.device, expert_bytes)) {
++            return false;
++        }
++
++        cudaStream_t compute_stream = ctx.stream();
++
++        if (pf_ready && pf_src0_data == src0->data && pf_ids_data == ids->data) {
++            pf_ready = false;
++            stat_pf_hits++;
++            CUDA_CHECK(cudaStreamWaitEvent(compute_stream, ev_pf_done, 0));
++            staged_src0  = pf_staged_src0;
++            remapped_ids = pf_remapped_ids;
++            return true;
++        }
++        pf_ready = false;
++
++        ensure_ids_buf(ids_bytes);
++        CUDA_CHECK(cudaEventRecord(ev_ids_ready, compute_stream));
++        CUDA_CHECK(cudaStreamWaitEvent(ce_stream, ev_ids_ready, 0));
++        CUDA_CHECK(cudaMemcpyAsync(h_ids_buf, ids->data, ids_bytes, cudaMemcpyDeviceToHost, ce_stream));
++        CUDA_CHECK(cudaStreamSynchronize(ce_stream));
++
++        const uint64_t cur_epoch = ++epoch;
++        if (!stage_from_host_ids(src0, ids_bytes, ids->ne[0], ids->ne[1], ids->nb[0], ids->nb[1],
++                                 h_remap_buf, d_remap_buf, cur_epoch, 0, staged_src0)) {
++            return false;
++        }
++        active_epoch = cur_epoch;
++
 +        CUDA_CHECK(cudaEventRecord(ev_ce_done, ce_stream));
 +        CUDA_CHECK(cudaStreamWaitEvent(compute_stream, ev_ce_done, 0));
 +
-+        staged_src0       = *src0;
-+        staged_src0.data  = vram_base;
-+        staged_src0.ne[2] = n_slots;
-+        staged_src0.nb[2] = slot_stride;
-+        staged_src0.nb[3] = (size_t) n_slots * slot_stride;
-+
 +        remapped_ids      = *ids;
 +        remapped_ids.data = d_remap_buf;
++
++        if (ggml_cuda_uvm_ce_overlap_enabled() && pending_pf_src0 != nullptr && pending_pf_ids == ids) {
++            last_ids_bytes         = ids_bytes;
++            last_n_exp_used        = ids->ne[0];
++            last_n_tokens          = ids->ne[1];
++            last_ids_nb0           = ids->nb[0];
++            last_ids_nb1           = ids->nb[1];
++            should_launch_prefetch = true;
++        }
 +        return true;
++    }
++
++    void launch_prefetch() {
++        std::lock_guard<std::mutex> lock(mu);
++        const ggml_tensor * pf_src0 = pending_pf_src0;
++        const ggml_tensor * pf_ids  = pending_pf_ids;
++        pending_pf_src0 = nullptr;
++        pending_pf_ids  = nullptr;
++        if (pf_src0 == nullptr || pf_ids == nullptr || !initialized || failed) {
++            return;
++        }
++        const uint64_t pf_epoch = ++epoch;
++        if (!stage_from_host_ids(pf_src0, last_ids_bytes, last_n_exp_used, last_n_tokens,
++                                 last_ids_nb0, last_ids_nb1,
++                                 h_remap_buf_pf, d_remap_buf_pf, pf_epoch, active_epoch, pf_staged_src0)) {
++            pf_ready = false;
++            return;
++        }
++        CUDA_CHECK(cudaEventRecord(ev_pf_done, ce_stream));
++        pf_remapped_ids      = *pf_ids;
++        pf_remapped_ids.data = d_remap_buf_pf;
++        pf_src0_data         = pf_src0->data;
++        pf_ids_data          = pf_ids->data;
++        pf_ready             = true;
 +    }
 +};
 +
@@ -787,7 +964,7 @@ index 42e2d77..7dc8687 100644
  // returns true when ggml_cuda_mul_mat_id takes the fallback path that requires stream synchronization
  // [TAG_MUL_MAT_ID_CUDA_GRAPHS]
  static bool ggml_cuda_mul_mat_id_needs_sync(const ggml_tensor * dst, const int cc) {
-@@ -2308,6 +2993,10 @@ static bool ggml_cuda_mul_mat_id_needs_sync(const ggml_tensor * dst, const int c
+@@ -2308,6 +3170,10 @@ static bool ggml_cuda_mul_mat_id_needs_sync(const ggml_tensor * dst, const int c
      const ggml_tensor * src1 = dst->src[1];
      const int warp_size = ggml_cuda_info().devices[ggml_cuda_get_device()].warp_size;
  
@@ -798,21 +975,56 @@ index 42e2d77..7dc8687 100644
      if ((src1->type != GGML_TYPE_F32 && src1->type != GGML_TYPE_BF16) || dst->type != GGML_TYPE_F32) {
          return true;
      }
-@@ -2346,6 +3035,17 @@ static bool ggml_cuda_mul_mat_id(ggml_backend_cuda_context & ctx, ggml_tensor *
+@@ -2346,6 +3212,27 @@ static bool ggml_cuda_mul_mat_id(ggml_backend_cuda_context & ctx, ggml_tensor *
      GGML_ASSERT(src1->type == GGML_TYPE_F32 || src1->type == GGML_TYPE_BF16);
      GGML_ASSERT(dst->type  == GGML_TYPE_F32);
  
 +#if !defined(GGML_USE_HIP) && !defined(GGML_USE_MUSA)
 +    ggml_tensor ce_staged_src0;
 +    ggml_tensor ce_remapped_ids;
++    bool ce_launch_pf = false;
 +    if (ggml_cuda_uvm_use_ce() && ggml_cuda_tensor_is_cold_uvm(src0)) {
-+        if (g_cuda_ce_caches[ctx.device].stage(ctx, src0, ids, ce_staged_src0, ce_remapped_ids)) {
++        if (g_cuda_ce_caches[ctx.device].stage(ctx, src0, ids, ce_staged_src0, ce_remapped_ids, ce_launch_pf)) {
 +            src0 = &ce_staged_src0;
 +            ids  = &ce_remapped_ids;
 +        }
 +    }
++    struct ce_pf_guard {
++        int  dev;
++        bool active;
++        ~ce_pf_guard() {
++            if (active) {
++                g_cuda_ce_caches[dev].launch_prefetch();
++            }
++        }
++    } pf_guard { ctx.device, ce_launch_pf };
 +#endif
 +
      GGML_TENSOR_BINARY_OP_LOCALS
  
      const int cc        = ggml_cuda_info().devices[ggml_cuda_get_device()].cc;
+@@ -3495,6 +4382,24 @@ static void ggml_cuda_graph_evaluate_and_capture(ggml_backend_cuda_context * cud
+                 GGML_UNUSED(integrated);
+ #endif  // NDEBUG
+ 
++#if !defined(GGML_USE_HIP) && !defined(GGML_USE_MUSA)
++                if (ggml_cuda_uvm_use_ce() && ggml_cuda_uvm_ce_overlap_enabled() &&
++                        node->op == GGML_OP_MUL_MAT_ID && ggml_cuda_tensor_is_cold_uvm(node->src[0])) {
++                    const ggml_tensor * next_pf_src0 = nullptr;
++                    const ggml_tensor * next_pf_ids  = nullptr;
++                    const int scan_end = std::min(cgraph->n_nodes, i + 16);
++                    for (int k = i + 1; k < scan_end; ++k) {
++                        const ggml_tensor * cand = cgraph->nodes[k];
++                        if (cand != nullptr && cand->op == GGML_OP_MUL_MAT_ID &&
++                                cand->src[2] == node->src[2] && ggml_cuda_tensor_is_cold_uvm(cand->src[0])) {
++                            next_pf_src0 = cand->src[0];
++                            next_pf_ids  = cand->src[2];
++                            break;
++                        }
++                    }
++                    g_cuda_ce_caches[cuda_ctx->device].set_next_prefetch(next_pf_src0, next_pf_ids);
++                }
++#endif
+                 bool ok = ggml_cuda_compute_forward(*cuda_ctx, node);
+                 if (!ok) {
+                     GGML_LOG_ERROR("%s: op not supported %s (%s)\n", __func__, node->name, ggml_op_name(node->op));
