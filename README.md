@@ -69,6 +69,31 @@ Continuous 65s+ runs cycling interleaved prompts from **MMLU-Pro** (all 14 subje
 
 ---
 
+## Bottleneck Analysis: Why Hybrid `-ot` Still Leads Decode
+
+On **prefill**, compute dominates over weight fetches, so 100%-GPU **UVM CE v2** beats Hybrid `-ot` (`564.6 vs 528.6 tok/s` `pp512`; `213.0 vs 210.5 tok/s` sustained). On **decode (`batch=1`)**, execution is strictly memory-bandwidth bound on the 12 cold outer layers (`~310 MiB` active weights/token):
+
+| Per-Token Decode Component | Hybrid `-ot CPU` (12/12) | 100% GPU CE v2 (`tg128`) | 100% GPU CE v2 (65s `-c 16384`) |
+| :--- | :---: | :---: | :---: |
+| Dense + 36× looped middle passes (GDDR6) | ~21.0 ms | ~20.0 ms | ~21.0 ms |
+| Cold outer MoE weights (`310 MiB` active) | **~6–7 ms** *(DDR5 ~65 GB/s)* | **~19.3 ms** *(61% miss = 189 MiB @ 9.8 GB/s)* | **~8.5 ms** *(27% miss = 83 MiB @ 9.8 GB/s)* |
+| Overflow KV cache reads over PCIe | 0 ms *(all in VRAM)* | 0 ms *(small ctx)* | **~14–15 ms** *(~600 MiB KV in Host)* |
+| **Total latency → Measured `tok/s`** | **~28 ms → `35.67 tok/s`** | **~39.3 ms → `25.47 tok/s`** | **~45.0 ms → `22.19 tok/s`** |
+
+**Root bottlenecks on this laptop:**
+1. **PCIe 4.0 x8 (~9.8–11.7 GB/s) vs local dual-channel DDR5 (~65 GB/s):** ~5.5× bandwidth gap on CE cache misses.
+2. **Decode compute vs DMA ratio (~18×):** At `batch=1`, `gate_up_exps` SM compute takes ~40 µs on 612 GB/s GDDR6 while `down_exps` CE DMA takes ~750 µs over PCIe x8—so `compute_stream` still waits on `ev_pf_done` during decode (whereas prefill hides it).
+3. **Pageable UVM Host DMA penalty:** `cudaMemcpyAsync` from Host-resident `cudaMallocManaged` measured **9.79 GB/s** vs **11.72 GB/s** from page-locked `cudaMallocHost` (-17%).
+4. **Host-resident KV cache at `-c 16384`:** Weight caching already hit **73–75%** (~8.5 ms/token), but `KV_VRAM_MIB=256` left ~600 MiB of F16 KV cache in Host RAM (~14 ms/token extra PCIe reads).
+
+### Next Steps to Close or Flip the Decode Gap
+1. **Quantized KV cache (`-ctk q8_0 -ctv q8_0` / `q4_0`):** Keeps 100% of 16K–32K KV cache inside 256–384 MiB GDDR6, eliminating the ~14 ms/token KV PCIe penalty in sustained serving.
+2. **Pinned Host (`cudaMallocHost`) backing for cold MoE experts:** Recovers +20% CE DMA bandwidth (`9.79 → 11.72 GB/s`) while keeping overflow KV in UVM.
+3. **Speculative decoding (`DSpark` / draft batch=4–8):** Verifying 4–8 draft tokens per forward pass amortizes each PCIe expert transfer across multiple tokens, turning decode into mini-prefill where 100%-GPU CE beats CPU.
+4. **Higher-bandwidth interconnects (PCIe 5.0 x16 ~64 GB/s or NVLink-C2C ~900 GB/s):** Drops the `189 MiB` miss transfer from **19.3 ms → 2.9 ms** (PCIe 5.0) or **0.2 ms** (C2C), flipping decode decisively to 100%-GPU CE + UVM.
+
+---
+
 ## Quick Start
 
 ```bash
