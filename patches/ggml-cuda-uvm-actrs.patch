@@ -1,0 +1,482 @@
+diff --git a/ggml/src/ggml-cuda/ggml-cuda.cu b/ggml/src/ggml-cuda/ggml-cuda.cu
+index 42e2d77..df7649d 100644
+--- a/ggml/src/ggml-cuda/ggml-cuda.cu
++++ b/ggml/src/ggml-cuda/ggml-cuda.cu
+@@ -92,7 +92,10 @@
+ #include <cstdarg>
+ #include <cstdio>
+ #include <cstdlib>
++#include <cstring>
++#include <regex>
+ #include <string>
++#include <unordered_set>
+ #include <vector>
+ 
+ #if !defined(GGML_USE_HIP) && !defined(GGML_USE_MUSA)
+@@ -165,6 +168,125 @@ static bool ggml_cuda_unified_memory_enabled() {
+     return enabled;
+ }
+ 
++static bool ggml_cuda_uvm_ac_enabled() {
++    static const bool enabled = ggml_cuda_unified_memory_enabled() && ggml_cuda_env_flag("GGML_CUDA_UVM_ACCESS_COUNTERS");
++    return enabled;
++}
++
++static bool ggml_cuda_uvm_pin_cold_host() {
++    static const bool enabled = ggml_cuda_env_int("GGML_CUDA_UVM_PIN_COLD_HOST", 1) != 0;
++    return enabled;
++}
++
++static bool ggml_cuda_uvm_read_mostly() {
++    // Default 0: cudaMemAdviseSetReadMostly forces UVM to create read-only VRAM duplicates
++    // on GPU reads, which overrides PreferredLocation(Host) and causes VRAM oversubscription.
++    static const bool enabled = ggml_cuda_env_int("GGML_CUDA_UVM_READ_MOSTLY", 0) != 0;
++    return enabled;
++}
++
++static bool ggml_cuda_uvm_verbose() {
++    static const bool enabled = ggml_cuda_env_flag("GGML_CUDA_UVM_VERBOSE");
++    return enabled;
++}
++
++static std::atomic<size_t> g_uvm_weight_vram_used[GGML_CUDA_MAX_DEVICES];
++static std::atomic<size_t> g_uvm_kv_vram_used[GGML_CUDA_MAX_DEVICES];
++
++static size_t ggml_cuda_uvm_vram_budget_bytes(int device) {
++    static const int env_mib = ggml_cuda_env_int("GGML_CUDA_UVM_VRAM_BUDGET_MIB", -1);
++    if (env_mib >= 0) {
++        return (size_t) env_mib * 1024ULL * 1024ULL;
++    }
++    cudaDeviceProp prop = {};
++    if (cudaGetDeviceProperties(&prop, device) == cudaSuccess) {
++        // Reserve ~2.1 GiB for CUDA context, VMM compute scratch, active KV cache,
++        // and free VRAM headroom for Access-Counter hot-page migration (never fill 100% VRAM).
++        const size_t reserve = 2150ULL * 1024ULL * 1024ULL;
++        return prop.totalGlobalMem > reserve ? (prop.totalGlobalMem - reserve) : (prop.totalGlobalMem / 2);
++    }
++    return 5600ULL * 1024ULL * 1024ULL;
++}
++
++static size_t ggml_cuda_uvm_min_free_vram_bytes() {
++    static const int env_mib = ggml_cuda_env_int("GGML_CUDA_UVM_MIN_FREE_MIB", 1200);
++    return env_mib > 0 ? ((size_t) env_mib * 1024ULL * 1024ULL) : 0ULL;
++}
++
++static size_t ggml_cuda_uvm_kv_vram_budget_bytes(int device) {
++    static const int env_mib = ggml_cuda_env_int("GGML_CUDA_UVM_KV_VRAM_MIB", 512);
++    GGML_UNUSED(device);
++    return env_mib > 0 ? ((size_t) env_mib * 1024ULL * 1024ULL) : 0ULL;
++}
++
++static void ggml_cuda_uvm_align_inward(void * ptr, size_t size, void ** out_ptr, size_t * out_size, size_t page_size = 65536ULL) {
++    const uintptr_t start = reinterpret_cast<uintptr_t>(ptr);
++    const uintptr_t end   = start + size;
++    const uintptr_t a_start = (start + page_size - 1) & ~(page_size - 1);
++    const uintptr_t a_end   = end & ~(page_size - 1);
++    if (a_end > a_start) {
++        *out_ptr  = reinterpret_cast<void *>(a_start);
++        *out_size = static_cast<size_t>(a_end - a_start);
++    } else {
++        *out_ptr  = nullptr;
++        *out_size = 0;
++    }
++}
++
++#if !defined(GGML_USE_HIP) && !defined(GGML_USE_MUSA)
++static void ggml_cuda_uvm_mem_advise(void * ptr, size_t size, cudaMemoryAdvise advice, bool is_host, int device) {
++    if (ptr == nullptr || size == 0) {
++        return;
++    }
++#if CUDART_VERSION >= 13000
++    cudaMemLocation loc = {};
++    loc.type = is_host ? cudaMemLocationTypeHost : cudaMemLocationTypeDevice;
++    loc.id   = is_host ? 0 : device;
++    (void) cudaMemAdvise(ptr, size, advice, loc);
++#else
++    (void) cudaMemAdvise(ptr, size, advice, is_host ? cudaCpuDeviceId : device);
++#endif
++    (void) cudaGetLastError();
++}
++
++static void ggml_cuda_uvm_prefetch(void * ptr, size_t size, bool is_host, int device, cudaStream_t stream) {
++    if (ptr == nullptr || size == 0) {
++        return;
++    }
++#if CUDART_VERSION >= 13000
++    cudaMemLocation loc = {};
++    loc.type = is_host ? cudaMemLocationTypeHost : cudaMemLocationTypeDevice;
++    loc.id   = is_host ? 0 : device;
++    (void) cudaMemPrefetchAsync(ptr, size, loc, 0, stream);
++#else
++    (void) cudaMemPrefetchAsync(ptr, size, is_host ? cudaCpuDeviceId : device, stream);
++#endif
++    (void) cudaGetLastError();
++}
++#endif // !defined(GGML_USE_HIP) && !defined(GGML_USE_MUSA)
++
++static bool ggml_cuda_uvm_is_cold_expert_name(const char * name) {
++    if (name == nullptr) {
++        return false;
++    }
++    static const char * env_regex = getenv("GGML_CUDA_UVM_COLD_REGEX");
++    if (env_regex != nullptr && env_regex[0] != '\0') {
++        static const std::regex re(env_regex);
++        return std::regex_search(name, re);
++    }
++    // Default heuristic for oversubscribed MoE models (including looped MoE like Inkling 2 Mini):
++    // prioritize middle layers [6..17] (3x-looped) in VRAM, offload outer single-pass experts first.
++    if (std::strstr(name, "ffn_") != nullptr && std::strstr(name, "_exps") != nullptr) {
++        int blk_id = -1;
++        if (std::sscanf(name, "blk.%d.", &blk_id) == 1) {
++            if (blk_id < 6 || blk_id >= 18) {
++                return true;
++            }
++        }
++    }
++    return false;
++}
++
+ static bool ggml_cuda_pinned_memory_disabled() {
+     static const bool disabled = ggml_cuda_env_flag("GGML_CUDA_NO_PINNED");
+     return disabled;
+@@ -206,6 +328,13 @@ static cudaError_t ggml_cuda_device_malloc(void ** ptr, size_t size, int device)
+     cudaError_t err;
+     if (ggml_cuda_unified_memory_enabled()) {
+         err = cudaMallocManaged(ptr, size);
++#if !defined(GGML_USE_HIP) && !defined(GGML_USE_MUSA)
++        if (err == cudaSuccess && ggml_cuda_uvm_ac_enabled()) {
++            // Enable zero-fault GPU PTE mappings and hardware Access Counter tracking
++            // per CUDA Unified Memory Programming Guide (#um-access-counters).
++            ggml_cuda_uvm_mem_advise(*ptr, size, cudaMemAdviseSetAccessedBy, false, device);
++        }
++#endif
+ #if defined(GGML_USE_HIP)
+         if (err == hipSuccess) {
+             // hipMemAdviseSetCoarseGrain is an optional performance hint;
+@@ -1033,13 +1162,28 @@ struct ggml_backend_cuda_buffer_context {
+     int device;
+     void * dev_ptr = nullptr;
+     std::string name;
+-
+-    ggml_backend_cuda_buffer_context(int device, void * dev_ptr) :
++    bool is_managed = false;
++    bool has_cold_tensors = false;
++    size_t hot_weight_vram_bytes = 0;
++    size_t hot_kv_vram_bytes = 0;
++    size_t cold_weight_bytes = 0;
++    size_t cold_kv_bytes = 0;
++    std::unordered_set<const ggml_tensor *> cold_tensors;
++    std::vector<std::pair<size_t, size_t>> cold_clear_ranges;
++
++    ggml_backend_cuda_buffer_context(int device, void * dev_ptr, bool is_managed = false) :
+         device(device), dev_ptr(dev_ptr),
+-        name(GGML_CUDA_NAME + std::to_string(device)) {
++        name(GGML_CUDA_NAME + std::to_string(device)),
++        is_managed(is_managed) {
+     }
+ 
+     ~ggml_backend_cuda_buffer_context() {
++        if (hot_weight_vram_bytes > 0 && device >= 0 && device < GGML_CUDA_MAX_DEVICES) {
++            g_uvm_weight_vram_used[device].fetch_sub(hot_weight_vram_bytes);
++        }
++        if (hot_kv_vram_bytes > 0 && device >= 0 && device < GGML_CUDA_MAX_DEVICES) {
++            g_uvm_kv_vram_used[device].fetch_sub(hot_kv_vram_bytes);
++        }
+         CUDA_CHECK(cudaFree(dev_ptr));
+     }
+ };
+@@ -1066,15 +1210,98 @@ static enum ggml_status ggml_backend_cuda_buffer_init_tensor(ggml_backend_buffer
+         return GGML_STATUS_SUCCESS;
+     }
+ 
++    const size_t original_size = ggml_nbytes(tensor);
++    const size_t padded_size   = ggml_backend_buft_get_alloc_size(buffer->buft, tensor);
++    bool is_cold_uvm = false;
++
++#if !defined(GGML_USE_HIP) && !defined(GGML_USE_MUSA)
++    if (ctx->is_managed && ggml_cuda_uvm_ac_enabled()) {
++        const int dev = ctx->device;
++        const enum ggml_backend_buffer_usage usage = ggml_backend_buffer_get_usage(buffer);
++        const char * tname = tensor->name;
++        const bool is_kv = (std::strncmp(tname, "cache_k", 7) == 0 || std::strncmp(tname, "cache_v", 7) == 0);
++
++        if (is_kv) {
++            const size_t kv_budget = ggml_cuda_uvm_kv_vram_budget_bytes(dev);
++            const size_t kv_used   = g_uvm_kv_vram_used[dev].load();
++            const size_t kv_avail  = kv_budget > kv_used ? (kv_budget - kv_used) : 0;
++
++            if (padded_size <= kv_avail) {
++                g_uvm_kv_vram_used[dev].fetch_add(padded_size);
++                ctx->hot_kv_vram_bytes += padded_size;
++                ggml_cuda_uvm_mem_advise(tensor->data, padded_size, cudaMemAdviseSetPreferredLocation, false, dev);
++                ggml_cuda_uvm_mem_advise(tensor->data, padded_size, cudaMemAdviseSetAccessedBy, false, dev);
++            } else {
++                // Split KV cache tensor along token positions: hot prefix in VRAM, cold overflow tail in UVM Host/AC.
++                const size_t page_sz = 65536ULL;
++                const size_t hot_bytes = (kv_avail / page_sz) * page_sz;
++                if (hot_bytes > 0) {
++                    g_uvm_kv_vram_used[dev].fetch_add(hot_bytes);
++                    ctx->hot_kv_vram_bytes += hot_bytes;
++                    ggml_cuda_uvm_mem_advise(tensor->data, hot_bytes, cudaMemAdviseSetPreferredLocation, false, dev);
++                    ggml_cuda_uvm_mem_advise(tensor->data, hot_bytes, cudaMemAdviseSetAccessedBy, false, dev);
++                }
++                void * cold_ptr = nullptr;
++                size_t cold_sz  = 0;
++                ggml_cuda_uvm_align_inward((char *) tensor->data + hot_bytes, padded_size - hot_bytes, &cold_ptr, &cold_sz);
++                if (cold_sz > 0) {
++                    ctx->cold_kv_bytes += cold_sz;
++                    const size_t rel_off = static_cast<size_t>((char *) cold_ptr - (char *) ctx->dev_ptr);
++                    ctx->cold_clear_ranges.push_back({ rel_off, cold_sz });
++                    if (ggml_cuda_uvm_pin_cold_host()) {
++                        ggml_cuda_uvm_mem_advise(cold_ptr, cold_sz, cudaMemAdviseSetPreferredLocation, true, dev);
++                    }
++                    ggml_cuda_uvm_mem_advise(cold_ptr, cold_sz, cudaMemAdviseSetAccessedBy, false, dev);
++                }
++                is_cold_uvm = (hot_bytes == 0);
++            }
++            if (ggml_cuda_uvm_verbose()) {
++                std::fprintf(stderr, "[uvm-ac] KV tensor %-24s size=%6.1f MiB (hot_kv_total=%.1f MiB, cold_kv_total=%.1f MiB)\n",
++                             tname, padded_size / 1048576.0, ctx->hot_kv_vram_bytes / 1048576.0, ctx->cold_kv_bytes / 1048576.0);
++            }
++        } else if (usage != GGML_BACKEND_BUFFER_USAGE_COMPUTE) {
++            // Note: llama.cpp calls ggml_backend_buffer_set_usage(WEIGHTS) *after* alloc_ctx_tensors/init_tensor,
++            // so weight buffers still report USAGE_ANY during init_tensor.
++            const size_t vram_budget = ggml_cuda_uvm_vram_budget_bytes(dev);
++            const size_t vram_used   = g_uvm_weight_vram_used[dev].load();
++            const bool is_expert     = (std::strstr(tname, "_exps") != nullptr);
++            const bool force_cold    = ggml_cuda_uvm_is_cold_expert_name(tname);
++            const bool buffer_oversubscribed = (buffer->size > vram_budget) || (getenv("GGML_CUDA_UVM_COLD_REGEX") != nullptr);
++
++            if ((buffer_oversubscribed && force_cold) || (is_expert && (vram_used + padded_size > vram_budget))) {
++                is_cold_uvm = true;
++                ctx->has_cold_tensors = true;
++                ctx->cold_tensors.insert(tensor);
++                ctx->cold_weight_bytes += padded_size;
++                void * cold_ptr = nullptr;
++                size_t cold_sz  = 0;
++                ggml_cuda_uvm_align_inward(tensor->data, padded_size, &cold_ptr, &cold_sz);
++                if (cold_sz > 0) {
++                    if (ggml_cuda_uvm_pin_cold_host()) {
++                        ggml_cuda_uvm_mem_advise(cold_ptr, cold_sz, cudaMemAdviseSetPreferredLocation, true, dev);
++                    }
++                    ggml_cuda_uvm_mem_advise(cold_ptr, cold_sz, cudaMemAdviseSetAccessedBy, false, dev);
++                }
++            } else {
++                g_uvm_weight_vram_used[dev].fetch_add(padded_size);
++                ctx->hot_weight_vram_bytes += padded_size;
++                ggml_cuda_uvm_mem_advise(tensor->data, padded_size, cudaMemAdviseSetPreferredLocation, false, dev);
++                ggml_cuda_uvm_mem_advise(tensor->data, padded_size, cudaMemAdviseSetAccessedBy, false, dev);
++            }
++        }
++    }
++#endif
++
+     if (ggml_is_quantized(tensor->type) && tensor->view_src == nullptr && ggml_backend_buffer_get_usage(buffer) != GGML_BACKEND_BUFFER_USAGE_COMPUTE) {
+         // initialize padding to 0 to avoid possible NaN values
+-        const size_t original_size = ggml_nbytes(tensor);
+-        const size_t padded_size = ggml_backend_buft_get_alloc_size(buffer->buft, tensor);
+-
+         if (padded_size > original_size) {
+-            ggml_cuda_set_device(ctx->device);
+-            CUDA_CHECK(cudaMemsetAsync((char *)tensor->data + original_size, 0, padded_size - original_size, cudaStreamPerThread));
+-            CUDA_CHECK(cudaStreamSynchronize(cudaStreamPerThread));
++            if (is_cold_uvm) {
++                std::memset((char *) tensor->data + original_size, 0, padded_size - original_size);
++            } else {
++                ggml_cuda_set_device(ctx->device);
++                CUDA_CHECK(cudaMemsetAsync((char *)tensor->data + original_size, 0, padded_size - original_size, cudaStreamPerThread));
++                CUDA_CHECK(cudaStreamSynchronize(cudaStreamPerThread));
++            }
+         }
+     }
+     return GGML_STATUS_SUCCESS;
+@@ -1091,8 +1318,60 @@ static void ggml_backend_cuda_buffer_memset_tensor(ggml_backend_buffer_t buffer,
+ static void ggml_backend_cuda_buffer_set_tensor(ggml_backend_buffer_t buffer, ggml_tensor * tensor, const void * data, size_t offset, size_t size) {
+     ggml_backend_cuda_buffer_context * ctx = (ggml_backend_cuda_buffer_context *) buffer->context;
+ 
++#if !defined(GGML_USE_HIP) && !defined(GGML_USE_MUSA)
++    if (ctx->is_managed && ggml_cuda_uvm_ac_enabled()) {
++        bool use_host_copy = (ctx->cold_tensors.count(tensor) > 0);
++        const size_t min_free = ggml_cuda_uvm_min_free_vram_bytes();
++        if (!use_host_copy && min_free > 0) {
++            size_t free_b = 0, total_b = 0;
++            if (cudaMemGetInfo(&free_b, &total_b) == cudaSuccess && free_b < min_free + size) {
++                use_host_copy = true;
++                ctx->has_cold_tensors = true;
++                ctx->cold_tensors.insert(tensor);
++                void * cold_ptr = nullptr;
++                size_t cold_sz  = 0;
++                ggml_cuda_uvm_align_inward((char *) tensor->data + offset, size, &cold_ptr, &cold_sz);
++                if (cold_sz > 0) {
++                    if (ggml_cuda_uvm_pin_cold_host()) {
++                        ggml_cuda_uvm_mem_advise(cold_ptr, cold_sz, cudaMemAdviseSetPreferredLocation, true, ctx->device);
++                    } else {
++                        ggml_cuda_uvm_mem_advise(cold_ptr, cold_sz, cudaMemAdviseUnsetPreferredLocation, false, ctx->device);
++                    }
++                    ggml_cuda_uvm_mem_advise(cold_ptr, cold_sz, cudaMemAdviseSetAccessedBy, false, ctx->device);
++                }
++            }
++        }
++        if (use_host_copy) {
++            std::memcpy((char *) tensor->data + offset, data, size);
++            void * cold_ptr = nullptr;
++            size_t cold_sz  = 0;
++            ggml_cuda_uvm_align_inward((char *) tensor->data + offset, size, &cold_ptr, &cold_sz);
++            if (cold_sz > 0) {
++                if (ggml_cuda_uvm_read_mostly()) {
++                    ggml_cuda_uvm_mem_advise(cold_ptr, cold_sz, cudaMemAdviseSetReadMostly, false, ctx->device);
++                }
++                ggml_cuda_uvm_mem_advise(cold_ptr, cold_sz, cudaMemAdviseSetAccessedBy, false, ctx->device);
++            }
++            return;
++        }
++    }
++#endif
++
+     ggml_cuda_set_device(ctx->device);
+     CUDA_CHECK(cudaMemcpyAsync((char *) tensor->data + offset, data, size, cudaMemcpyHostToDevice, cudaStreamPerThread));
++#if !defined(GGML_USE_HIP) && !defined(GGML_USE_MUSA)
++    if (ctx->is_managed && ggml_cuda_uvm_ac_enabled()) {
++        ggml_cuda_uvm_prefetch((char *) tensor->data + offset, size, false, ctx->device, cudaStreamPerThread);
++        if (ggml_cuda_uvm_read_mostly()) {
++            void * ro_ptr = nullptr;
++            size_t ro_sz  = 0;
++            ggml_cuda_uvm_align_inward((char *) tensor->data + offset, size, &ro_ptr, &ro_sz);
++            if (ro_sz > 0) {
++                ggml_cuda_uvm_mem_advise(ro_ptr, ro_sz, cudaMemAdviseSetReadMostly, false, ctx->device);
++            }
++        }
++    }
++#endif
+     CUDA_CHECK(cudaStreamSynchronize(cudaStreamPerThread));
+ }
+ 
+@@ -1129,6 +1408,86 @@ static void ggml_backend_cuda_buffer_set_tensor_n(ggml_backend_buffer_t buffer,
+ 
+     ggml_cuda_set_device(ctx->device);
+ 
++#if !defined(GGML_USE_HIP) && !defined(GGML_USE_MUSA)
++    if (ctx->is_managed && ggml_cuda_uvm_ac_enabled()) {
++        const size_t min_free = ggml_cuda_uvm_min_free_vram_bytes();
++        bool any_gpu_copy = false;
++        size_t batch_hot = 0;
++        size_t batch_cold = 0;
++        for (size_t i = 0; i < n_tensors; i++) {
++            if (sizes[i] == 0) {
++                continue;
++            }
++            bool use_host_copy = (ctx->cold_tensors.count(tensors[i]) > 0);
++            if (!use_host_copy && min_free > 0) {
++                size_t free_b = 0, total_b = 0;
++                if (cudaMemGetInfo(&free_b, &total_b) == cudaSuccess && free_b < min_free + batch_hot + sizes[i]) {
++                    // Live VRAM safety watermark reached: demote dynamically to Host UVM to prevent VRAM saturation/hang.
++                    use_host_copy = true;
++                    ctx->has_cold_tensors = true;
++                    ctx->cold_tensors.insert(tensors[i]);
++                    void * cold_ptr = nullptr;
++                    size_t cold_sz  = 0;
++                    ggml_cuda_uvm_align_inward((char *) tensors[i]->data + offsets[i], sizes[i], &cold_ptr, &cold_sz);
++                    if (cold_sz > 0) {
++                        if (ggml_cuda_uvm_pin_cold_host()) {
++                            ggml_cuda_uvm_mem_advise(cold_ptr, cold_sz, cudaMemAdviseSetPreferredLocation, true, ctx->device);
++                        } else {
++                            ggml_cuda_uvm_mem_advise(cold_ptr, cold_sz, cudaMemAdviseUnsetPreferredLocation, false, ctx->device);
++                        }
++                        ggml_cuda_uvm_mem_advise(cold_ptr, cold_sz, cudaMemAdviseSetAccessedBy, false, ctx->device);
++                    }
++                }
++            }
++            if (use_host_copy) {
++                batch_cold += sizes[i];
++                // Populate cold/overflow UVM tensors directly on Host RAM to avoid VRAM eviction thrashing.
++                std::memcpy((char *) tensors[i]->data + offsets[i], data[i], sizes[i]);
++                void * cold_ptr = nullptr;
++                size_t cold_sz  = 0;
++                ggml_cuda_uvm_align_inward((char *) tensors[i]->data + offsets[i], sizes[i], &cold_ptr, &cold_sz);
++                if (cold_sz > 0) {
++                    if (ggml_cuda_uvm_read_mostly()) {
++                        ggml_cuda_uvm_mem_advise(cold_ptr, cold_sz, cudaMemAdviseSetReadMostly, false, ctx->device);
++                    }
++                    ggml_cuda_uvm_mem_advise(cold_ptr, cold_sz, cudaMemAdviseSetAccessedBy, false, ctx->device);
++                }
++            } else {
++                batch_hot += sizes[i];
++                any_gpu_copy = true;
++                CUDA_CHECK(cudaMemcpyAsync(
++                    (char *) tensors[i]->data + offsets[i],
++                    data[i],
++                    sizes[i],
++                    cudaMemcpyHostToDevice,
++                    cudaStreamPerThread));
++                ggml_cuda_uvm_prefetch((char *) tensors[i]->data + offsets[i], sizes[i], false, ctx->device, cudaStreamPerThread);
++                if (ggml_cuda_uvm_read_mostly()) {
++                    void * ro_ptr = nullptr;
++                    size_t ro_sz  = 0;
++                    ggml_cuda_uvm_align_inward((char *) tensors[i]->data + offsets[i], sizes[i], &ro_ptr, &ro_sz);
++                    if (ro_sz > 0) {
++                        ggml_cuda_uvm_mem_advise(ro_ptr, ro_sz, cudaMemAdviseSetReadMostly, false, ctx->device);
++                    }
++                }
++            }
++        }
++        if (any_gpu_copy) {
++            CUDA_CHECK(cudaStreamSynchronize(cudaStreamPerThread));
++        }
++        if (ggml_cuda_uvm_verbose()) {
++            size_t free_b = 0, total_b = 0;
++            (void) cudaMemGetInfo(&free_b, &total_b);
++            std::fprintf(stderr, "[uvm-ac] batch loaded: hot=%.1f MiB, cold=%.1f MiB | total hot_w=%.1f MiB, cold_w=%.1f MiB | live free VRAM=%.1f / %.1f MiB (pin_host=%d, read_mostly=%d)\n",
++                         batch_hot / 1048576.0, batch_cold / 1048576.0,
++                         ctx->hot_weight_vram_bytes / 1048576.0, ctx->cold_weight_bytes / 1048576.0,
++                         free_b / 1048576.0, total_b / 1048576.0,
++                         (int) ggml_cuda_uvm_pin_cold_host(), (int) ggml_cuda_uvm_read_mostly());
++        }
++        return;
++    }
++#endif
++
+     if (!ggml_cuda_pinned_memory_disabled() &&
+             ggml_cuda_set_tensor_n(ctx->device, tensors, data, offsets, sizes, n_tensors)) {
+         return;
+@@ -1251,6 +1610,32 @@ static void ggml_backend_cuda_buffer_clear(ggml_backend_buffer_t buffer, uint8_t
+     ggml_backend_cuda_buffer_context * ctx = (ggml_backend_cuda_buffer_context *)buffer->context;
+ 
+     ggml_cuda_set_device(ctx->device);
++#if !defined(GGML_USE_HIP) && !defined(GGML_USE_MUSA)
++    if (ctx->is_managed && ggml_cuda_uvm_ac_enabled() && !ctx->cold_clear_ranges.empty()) {
++        std::vector<std::pair<size_t, size_t>> ranges = ctx->cold_clear_ranges;
++        std::sort(ranges.begin(), ranges.end());
++        size_t pos = 0;
++        for (const auto & r : ranges) {
++            const size_t c_start = r.first;
++            const size_t c_end   = std::min(buffer->size, r.first + r.second);
++            if (c_start > pos) {
++                CUDA_CHECK(cudaMemsetAsync((char *) ctx->dev_ptr + pos, value, c_start - pos, cudaStreamPerThread));
++                ggml_cuda_uvm_prefetch((char *) ctx->dev_ptr + pos, c_start - pos, false, ctx->device, cudaStreamPerThread);
++            }
++            if (c_end > c_start) {
++                std::memset((char *) ctx->dev_ptr + c_start, value, c_end - c_start);
++                ggml_cuda_uvm_mem_advise((char *) ctx->dev_ptr + c_start, c_end - c_start, cudaMemAdviseSetAccessedBy, false, ctx->device);
++            }
++            pos = std::max(pos, c_end);
++        }
++        if (pos < buffer->size) {
++            CUDA_CHECK(cudaMemsetAsync((char *) ctx->dev_ptr + pos, value, buffer->size - pos, cudaStreamPerThread));
++            ggml_cuda_uvm_prefetch((char *) ctx->dev_ptr + pos, buffer->size - pos, false, ctx->device, cudaStreamPerThread);
++        }
++        CUDA_CHECK(cudaStreamSynchronize(cudaStreamPerThread));
++        return;
++    }
++#endif
+     CUDA_CHECK(cudaMemsetAsync(ctx->dev_ptr, value, buffer->size, cudaStreamPerThread));
+     CUDA_CHECK(cudaStreamSynchronize(cudaStreamPerThread));
+ }
+@@ -1302,7 +1687,7 @@ static ggml_backend_buffer_t ggml_backend_cuda_buffer_type_alloc_buffer(ggml_bac
+         return nullptr;
+     }
+ 
+-    ggml_backend_cuda_buffer_context * ctx = new ggml_backend_cuda_buffer_context(buft_ctx->device, dev_ptr);
++    ggml_backend_cuda_buffer_context * ctx = new ggml_backend_cuda_buffer_context(buft_ctx->device, dev_ptr, ggml_cuda_unified_memory_enabled());
+ 
+     return ggml_backend_buffer_init(buft, ggml_backend_cuda_buffer_interface, ctx, size);
+ }
