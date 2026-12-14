@@ -46,11 +46,14 @@ Continuous 65s+ runs cycling interleaved prompts from **MMLU-Pro** (all 14 subje
 * **Device GDDR6 VRAM (612 GB/s measured, `PreferredLocation = GPU`):** Holds dense/attention weights (`1.30 GiB`), the 12 3×-looped middle MoE layers (`blk.6..17`, `5.00 GiB` = 75% of logical depth), hot global KV cache (`256 MiB`), the **Async Copy Engine LRU Expert Cache** (`640–768 MiB` = 320–384 × 2 MiB slots), VMM scratch, and **>= 450–1,500 MiB of free VRAM headroom** enforced live via `cudaMemGetInfo()`.
 * **Host DDR5 RAM (`SetAccessedBy = GPU0`, CPU-populated at load):** Holds the 12 single-pass outer MoE layers (`blk.0..5, 18..23`, `4.78 GiB`, aligned inward to 64 KiB GPU pages) and overflow 32K KV-cache tails (`1.49 GiB`), consuming **0 MiB VRAM** at model load and KV `clear()`.
 
-### Why PCIe Bandwidth Was Low & How Async Copy Engine (CE) Fixes It
-* **Physical link limit:** RTX 4060 Laptop (`AD107`) is physically wired to **PCIe 4.0 x8** (`Max 8x, Current 8x` in `nvidia-smi -q`), capping raw PCIe payload bandwidth at **~11.7–12.5 GB/s** (vs **612.5 GB/s** local GDDR6).
-* **SM Zero-Copy vs Async Copy Engine (CE):**
-  * With SM zero-copy, SMs re-read the same expert tiles across PCIe during prefill (`pp512` stuck at `314–347 tok/s`) and transfer `100%` of active outer experts on every decode token (0% caching, leaving GPU under-utilized at `32.7–36.8W`).
-  * With **`GGML_CUDA_UVM_USE_CE=1`**, `ggml_cuda_mul_mat_id` routes cache misses through a dedicated **`cudaStreamNonBlocking` Copy Engine stream (`ce_stream`)** via `cudaMemcpyAsync` into a **640–768 MiB GDDR6 LRU cache** (`320–384` slots). SMs compute strictly on **612 GB/s local GDDR6**, achieving **74.7% sustained hit rate** and pushing prefill to **548.0 tok/s**.
+### Two Distinct Offloading Mechanisms in This Repo
+
+1. **UVM `SetAccessedBy` / Hardware Access-Counter Path (`USE_CE=0` & Overflow KV Cache):**
+   * Allocates weights/KV in `cudaMallocManaged` with `cudaMemAdviseSetAccessedBy(GPU0)` to create zero-fault GPU PTEs and opt into CUDA UVM Access-Counter tracking.
+   * **Kernel driver note:** On non-ATS PCIe x86_64 Linux, `nvidia_uvm` defaults `uvm_perf_access_counter_migration_enable=-1` (disabled in `uvm_gpu_access_counters.c`). Without reloading `nvidia_uvm` with `uvm_perf_access_counter_migration_enable=1` (or running on an ATS/Grace system), hardware Access Counters do **not** migrate pages—they serve direct zero-fault PCIe reads (`11.7–12.5 GB/s`).
+2. **Userspace Software LRU + Async Copy Engine (`GGML_CUDA_UVM_USE_CE=1`):**
+   * **Does not use GPU hardware Access Counters** to move cold MoE weights. Instead, `ggml_cuda_mul_mat_id` inspects the routed `ids`, checks a userspace **software LRU cache** (`ggml_cuda_ce_expert_cache`), and explicitly DMAs missing 1.4–1.9 MiB expert slices via `cudaMemcpyAsync` on a dedicated `cudaStreamNonBlocking` **Copy Engine stream (`ce_stream`)** into a `cudaMalloc` GDDR6 cache (`640–768 MiB`, 320–384 slots).
+   * Because the software LRU operates at exact expert granularity (rather than coarse 64 KiB/2 MiB pages after `N` hits), it achieves a **74.7% sustained hit rate** across 9 domains without needing root `modprobe` or ATS hardware, pushing `pp512` to **548.0 tok/s**.
 
 ### Critical Path: Free vs In Use
 * **Critical Path FREE:** Dense layers, hot KV cache, all 36 looped-layer passes (`3 × 12` middle layers), and **74.7% of outer expert lookups (CE LRU hits)** execute strictly on GPU SMs at local GDDR6 speed with zero page faults and zero CPU syncs. Hardware Access-Counter migrations also run asynchronously on the Copy Engine off the SM critical path.
